@@ -75,7 +75,7 @@
   <div id="bloc-coord" class="cache">
     <h2>5. Contrôle des coordonnées</h2>
     <div class="info">Choisissez un lieu dans la liste ou cliquez sur un point de la carte : la punaise <b>rouge</b> devient déplaçable (glissez-la, ou saisissez les coordonnées). Les points <b>bleus</b> ont déjà été corrigés. Une correction s'applique <b>immédiatement dans le jeu</b>, sans toucher aux fichiers.</div>
-    <p>Mode : <select id="coord-mode"><option value="standard">Standard</option><option value="avance">Avancé</option></select>
+    <p>Mode : <select id="coord-mode"><option value="standard">Avec déplacements</option><option value="avance">Sans déplacements, sans 360°</option></select>
        <input id="coord-filtre" type="search" placeholder="Filtrer par nom…" style="min-width:220px">
        <button id="btn-coord-charger">Charger / actualiser</button>
        <button class="gris" id="btn-coord-export">Télécharger lieux.json corrigé</button></p>
@@ -83,7 +83,8 @@
       <select id="coord-liste" size="14" style="flex:1;min-width:260px"></select>
       <div style="flex:1;min-width:280px">
         <b id="coord-nom">Aucun lieu sélectionné</b>
-        <div><img id="coord-photo" alt="" style="max-width:100%;max-height:200px;margin:6px 0;display:none"></div>
+        <div><img id="coord-photo" alt="" style="max-width:100%;max-height:200px;margin:6px 0;display:none">
+             <a id="coord-pano-lien" target="_blank" rel="noopener" style="display:none">Ouvrir le panorama 360° dans un nouvel onglet</a></div>
         <p>Latitude <input id="coord-lat" size="11"> Longitude <input id="coord-lon" size="11"></p>
         <p id="coord-info" style="font-size:.85em;color:#555"></p>
         <p><button id="btn-coord-save">Enregistrer la correction</button>
@@ -298,12 +299,16 @@ $('btn-photos').onclick = async () => {
   const res = $('res-photos'), corps = $('corps-photos'); corps.innerHTML = '';
   res.textContent = 'Chargement…';
   const L = await (await fetch('lieux.json', { cache: 'no-store' })).json();
-  const tous = [...L.standard.map(l => ({ ...l, mode: 'Standard' })), ...L.avance.map(l => ({ ...l, mode: 'Avancé' }))];
+  const tous = [
+    ...L.standard.map(l => ({ ...l, mode: 'Avec déplacements', chemin: 'photos/' + l.photo })),
+    ...L.avance.map(l => ({ ...l, mode: 'Sans 360°', chemin: 'photos/' + l.photo })),
+    ...((L.pano && L.pano.regions) || []).flatMap(r => r.lieux.map(l => ({ ...l, mode: '360° – ' + r.nom, chemin: l.url })))
+  ];
   const manquantes = []; let i = 0, fait = 0;
   async function ouvrier() {
     while (i < tous.length) {
       const l = tous[i++];
-      try { const r = await fetch('photos/' + l.photo, { method: 'HEAD', cache: 'no-store' }); if (!r.ok) manquantes.push(l); }
+      try { const r = await fetch(l.chemin, { method: 'HEAD', cache: 'no-store' }); if (!r.ok) manquantes.push(l); }
       catch (e) { manquantes.push(l); }
       fait++; res.textContent = `Vérification… ${fait}/${tous.length}`;
     }
@@ -312,7 +317,7 @@ $('btn-photos').onclick = async () => {
   res.textContent = manquantes.length ? `${manquantes.length} photo(s) manquante(s) sur ${tous.length}.` : `Toutes les photos sont présentes (${tous.length}).`;
   manquantes.forEach(l => {
     const tr = document.createElement('tr');
-    tr.innerHTML = `<td>${esc(l.mode)}</td><td>${esc(l.nom)}</td><td>${esc(l.photo)}</td>`;
+    tr.innerHTML = `<td>${esc(l.mode)}</td><td>${esc(l.nom)}</td><td>${esc(l.photo || l.url)}</td>`;
     corps.appendChild(tr);
   });
 };
@@ -328,7 +333,19 @@ $('btn-reset-sem').onclick = async () => {
 /* ---- Contrôle des coordonnées ---- */
 const refCorr = doc(db, 'config', 'corrections');
 let LIEUX_ADM = null, CORR = {}, carteC = null, groupeC = null, mSel = null, lieuSel = null;
-const cleLieu = (mode, id) => (mode === 'avance' ? 'a_' : 's_') + id;
+// mode : 'standard' (avec déplacements), 'avance' (sans 360°) ou 'p:<région>' (vue 360°)
+const cleLieu = (mode, id) => (mode === 'avance' ? 'a_' : mode.startsWith('p:') ? 'p_' + mode.slice(2) + '_' : 's_') + id;
+function listeMode(mode) {
+  if (mode.startsWith('p:')) { const r = (LIEUX_ADM.pano.regions || []).find(r => r.id === mode.slice(2)); return r ? r.lieux : []; }
+  return LIEUX_ADM[mode] || [];
+}
+function remplirModesCoord() {
+  const sel = $('coord-mode'), courant = sel.value; sel.innerHTML = '';
+  const add = (v, n) => { const o = document.createElement('option'); o.value = v; o.textContent = n; sel.appendChild(o); };
+  add('standard', 'Avec déplacements'); add('avance', 'Sans déplacements, sans 360°');
+  ((LIEUX_ADM.pano && LIEUX_ADM.pano.regions) || []).forEach(r => add('p:' + r.id, '360° – ' + r.nom));
+  if ([...sel.options].some(o => o.value === courant)) sel.value = courant;
+}
 const modeC = () => $('coord-mode').value;
 const coordEff = (mode, l) => CORR[cleLieu(mode, l.id)] || { lat: l.lat, lon: l.lon };
 function distM(a, b, c, d) {
@@ -340,6 +357,7 @@ function distM(a, b, c, d) {
 async function chargerOutilCoord() {
   $('coord-info').textContent = 'Chargement…';
   LIEUX_ADM = await (await fetch('lieux.json', { cache: 'no-store' })).json();
+  remplirModesCoord();
   const s = await getDoc(refCorr); CORR = s.exists() ? s.data() : {};
   if (!carteC) {
     const attr = 'Données cartographiques : © swisstopo';
@@ -356,7 +374,7 @@ async function chargerOutilCoord() {
 function dessinerCoord() {
   if (!LIEUX_ADM) return;
   const mode = modeC(), filtre = $('coord-filtre').value.trim().toLowerCase();
-  const liste = LIEUX_ADM[mode].filter(l => !filtre || l.nom.toLowerCase().includes(filtre));
+  const liste = listeMode(mode).filter(l => !filtre || l.nom.toLowerCase().includes(filtre));
   const sel = $('coord-liste'); sel.innerHTML = '';
   liste.forEach(l => {
     const o = document.createElement('option'); o.value = l.id;
@@ -375,7 +393,9 @@ function choisirLieuCoord(l) {
   const mode = modeC(); lieuSel = { mode, l };
   const c = coordEff(mode, l);
   $('coord-nom').textContent = l.nom;
-  const ph = $('coord-photo'); ph.src = 'photos/' + l.photo; ph.style.display = 'inline-block';
+  const ph = $('coord-photo');
+  if (l.photo) { ph.src = 'photos/' + l.photo; ph.style.display = 'inline-block'; $('coord-pano-lien').style.display = 'none'; }
+  else { ph.removeAttribute('src'); ph.style.display = 'none'; $('coord-pano-lien').href = l.url; $('coord-pano-lien').style.display = 'inline'; }
   $('coord-lat').value = c.lat.toFixed(6); $('coord-lon').value = c.lon.toFixed(6);
   if (mSel) carteC.removeLayer(mSel);
   mSel = L.marker([c.lat, c.lon], { draggable: true, icon: L.icon({ iconUrl: 'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-2x-red.png', iconSize: [25, 41], iconAnchor: [12, 41] }), zIndexOffset: 1000 }).addTo(carteC);
@@ -397,7 +417,7 @@ function majInfoCoord() {
 $('btn-coord-charger').onclick = chargerOutilCoord;
 $('coord-mode').addEventListener('change', () => { lieuSel = null; if (mSel && carteC) { carteC.removeLayer(mSel); mSel = null; } dessinerCoord(); });
 $('coord-filtre').addEventListener('input', dessinerCoord);
-$('coord-liste').addEventListener('change', e => { const l = LIEUX_ADM[modeC()].find(x => String(x.id) === e.target.value); if (l) choisirLieuCoord(l); });
+$('coord-liste').addEventListener('change', e => { const l = listeMode(modeC()).find(x => String(x.id) === e.target.value); if (l) choisirLieuCoord(l); });
 ['coord-lat', 'coord-lon'].forEach(id => $(id).addEventListener('change', () => {
   const lat = parseFloat($('coord-lat').value), lon = parseFloat($('coord-lon').value);
   if (mSel && !isNaN(lat) && !isNaN(lon)) { mSel.setLatLng([lat, lon]); carteC.panTo([lat, lon]); }
@@ -422,8 +442,12 @@ $('btn-coord-reset').onclick = async () => {
 
 $('btn-coord-export').onclick = async () => {
   if (!LIEUX_ADM) await chargerOutilCoord();
-  const out = {};
+  const out = { standard: [], avance: [], pano: { regions: [] } };
   for (const mode of ['standard', 'avance']) out[mode] = LIEUX_ADM[mode].map(l => { const c = coordEff(mode, l); return { ...l, lat: c.lat, lon: c.lon }; });
+  ((LIEUX_ADM.pano && LIEUX_ADM.pano.regions) || []).forEach(r => {
+    const m = 'p:' + r.id;
+    out.pano.regions.push({ ...r, lieux: r.lieux.map(l => { const c = coordEff(m, l); return { ...l, lat: c.lat, lon: c.lon }; }) });
+  });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([JSON.stringify(out)], { type: 'application/json' }));
   a.download = 'lieux.json'; a.click();
