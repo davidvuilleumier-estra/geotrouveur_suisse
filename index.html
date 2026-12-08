@@ -98,8 +98,8 @@
   <div class="carte-modale">
     <h2>🌍 Géotrouveur</h2>
     <div class="mode-auth">
-      <button id="mode-creer" class="on" type="button">Première fois</button>
-      <button id="mode-connexion" type="button">J'ai déjà un compte</button>
+      <button id="mode-creer" type="button">Première fois</button>
+      <button id="mode-connexion" class="on" type="button">J'ai déjà un compte</button>
     </div>
     <label for="inp-code">Code de classe</label>
     <input id="inp-code" autocomplete="off" autocapitalize="characters" placeholder="Fourni par ton enseignant·e">
@@ -110,7 +110,7 @@
     <div class="petit" id="aide-mdp"></div>
     <div class="petit">N'utilise pas ton vrai nom. Aucune adresse e-mail n'est demandée. Les pseudos inappropriés sont supprimés. Les scores sont effacés à la fin de chaque semestre.</div>
     <div id="msg-inscription"></div>
-    <div style="text-align:center;margin-top:10px"><button id="btn-inscription" class="action-btn btn-blue">Créer mon compte</button></div>
+    <div style="text-align:center;margin-top:10px"><button id="btn-inscription" class="action-btn btn-blue">Me connecter</button></div>
   </div>
 </div>
 
@@ -251,7 +251,7 @@ function pseudoInterdit(p) { const n = normaliser(p); return MOTS_LONGS.some(w =
 
 /* ---------- Connexion : code de classe + pseudo + code secret ---------- */
 const DOMAINE = '@joueurs.geotrouveur.ch';   // adresse technique fictive, jamais utilisée pour écrire à quelqu'un
-let modeAuth = 'creer';
+let modeAuth = 'connexion';
 
 // Identifiant illisible dérivé de la classe et du pseudo (aucune donnée personnelle)
 async function empreinte(code, pseudo) {
@@ -291,7 +291,7 @@ async function ouvrirFiche(hid) {
 function montrerConnexion(msg, mode) {
   $('ecran-chargement').style.display = 'none';
   $('ecran-inscription').style.display = 'flex';
-  choisirMode(mode || 'creer');
+  choisirMode(mode || 'connexion');
   $('msg-inscription').textContent = msg || '';
 }
 
