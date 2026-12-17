@@ -11,7 +11,7 @@
 <script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.6.0/dist/confetti.browser.min.js"></script>
 <style>
   body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: #000; margin: 0; padding: 10px; color: #333; }
-  .container { max-width: 950px; margin: auto; background: white; border-radius: 15px; overflow: hidden; box-shadow: 0 4px 15px rgba(0,0,0,0.1); position: relative; border: 1px solid #ddd; }
+  .container { width: min(100%, max(950px, 66vw)); margin: auto; background: white; border-radius: 15px; overflow: hidden; box-shadow: 0 4px 15px rgba(0,0,0,0.1); position: relative; border: 1px solid #ddd; }
   .tabs { display: flex; background: #f8f9fa; border-bottom: 2px solid #ddd; }
   .tab-btn { flex: 1; padding: 15px 5px; border: none; background: none; cursor: pointer; font-weight: bold; color: #666; transition: 0.3s; font-size: 0.8em; }
   .tab-btn.active { color: #1a73e8; border-bottom: 3px solid #1a73e8; background: white; }
@@ -76,6 +76,7 @@
   .regions button { padding: 9px 14px; border: 1px solid #1a73e8; background: white; color: #1a73e8; border-radius: 20px; cursor: pointer; font-weight: bold; }
   .regions button:hover { background: #1a73e8; color: white; }
   /* ---- Vue 360° (Pannellum) : panorama et carte côte à côte ---- */
+  .pano-wrapper .fs-toggle-btn { left: auto; right: 10px; }
   .pano-wrapper { position: relative; z-index: 1; width: 100%; height: 600px; margin-bottom: 10px; border-radius: 10px; overflow: hidden; border: 1px solid #ddd; background: #222; }
   #panorama { width: 100%; height: 100%; }
   #jeu.mode-pano.active { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; grid-template-areas: "info info" "vue carte" "barre barre"; }
@@ -84,6 +85,12 @@
   #jeu.mode-pano .pano-wrapper { margin-bottom: 0; }
   #jeu.mode-pano #map { grid-area: carte; height: 600px; min-width: 0; }
   #jeu.mode-pano .ui-bar { grid-area: barre; margin-bottom: 0; }
+  @media (min-width: 1100px) {
+    .sv-wrapper { height: 480px; }
+    .ref-container { height: 420px; }
+    #map, #mapHistorique { height: 520px; }
+    .pano-wrapper, #jeu.mode-pano #map { height: 640px; }
+  }
   @media (max-width: 850px) {
     #jeu.mode-pano.active { grid-template-columns: 1fr; grid-template-areas: "info" "vue" "barre" "carte"; }
     .pano-wrapper, #jeu.mode-pano #map { height: 350px; }
