@@ -1,0 +1,409 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Géotrouveur – Organiser un événement</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<style>
+  body { font-family: 'Segoe UI', sans-serif; max-width: 1100px; margin: 20px auto; padding: 0 15px; color: #333; }
+  h1 { margin-bottom: 4px; } h2 { border-bottom: 2px solid #1a73e8; padding-bottom: 4px; margin-top: 30px; }
+  input, select { font: inherit; padding: 7px; border: 1px solid #ccc; border-radius: 6px; }
+  button { padding: 8px 16px; border: none; border-radius: 6px; background: #1a73e8; color: #fff; cursor: pointer; font-weight: bold; }
+  button.rouge { background: #d93025; } button.gris { background: #777; } button.vert { background: #34a853; }
+  button:disabled { opacity: .5; cursor: not-allowed; }
+  table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: .92em; }
+  th, td { padding: 6px 8px; border-bottom: 1px solid #eee; text-align: left; }
+  .info { background: #e8f0fe; padding: 10px; border-radius: 8px; margin: 10px 0; }
+  .err { color: #d93025; } .cache { display: none; }
+  .panneaux { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+  .panneau { border: 1px solid #ddd; border-radius: 10px; padding: 10px; }
+  .panneau h3 { margin: 0 0 6px; font-size: 1em; }
+  .liste { height: 220px; overflow-y: auto; border: 1px solid #eee; border-radius: 6px; margin: 6px 0; }
+  .liste label { display: block; padding: 3px 6px; cursor: pointer; font-size: .9em; }
+  .liste label:hover { background: #f3f8ff; }
+  .liste label.sel { background: #e8f0fe; font-weight: bold; }
+  .apercu { max-width: 100%; max-height: 90px; display: block; margin-top: 4px; }
+  .etat { font-size: 1.3em; font-weight: bold; }
+  .gros { font-size: 2.2em; font-weight: bold; letter-spacing: 4px; color: #1a73e8; }
+  .ligne { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin: 8px 0; }
+  .ok { color: #34a853; font-weight: bold; }
+</style>
+</head>
+<body>
+<h1>🏁 Organiser un événement</h1>
+<p><a href="admin.html">← Retour à l'administration</a></p>
+
+<div id="vue-login">
+  <p>Connexion réservée aux enseignants autorisés.</p>
+  <button id="btn-login">Se connecter avec Google</button>
+  <p id="msg-login" class="err"></p>
+</div>
+<div id="vue-refus" class="cache"><p class="err"><b>Accès non autorisé.</b> <span id="refus-mail"></span></p><button class="gris" id="btn-logout2">Déconnexion</button></div>
+
+<div id="vue-orga" class="cache">
+  <p>Connecté : <b id="orga-mail"></b> <button class="gris" id="btn-logout">Déconnexion</button></p>
+
+  <!-- Liste -->
+  <div id="bloc-liste">
+    <h2>Mes événements</h2>
+    <p><button id="btn-nouveau">➕ Nouvel événement</button> <button class="gris" id="btn-actualiser">Actualiser</button></p>
+    <table><thead><tr><th>Titre</th><th>Code</th><th>État</th><th></th></tr></thead><tbody id="corps-evts"></tbody></table>
+  </div>
+
+  <!-- Préparation -->
+  <div id="bloc-prepa" class="cache">
+    <h2>1. Préparer l'événement</h2>
+    <div class="ligne">
+      <label>Titre <input id="p-titre" value="Défi GéoTrouveur" size="28"></label>
+      <label>Annonce du lieu (s) <input id="p-intro" type="number" min="3" max="30" value="8" style="width:60px"></label>
+      <label>Réponse (s) <input id="p-question" type="number" min="30" max="600" value="120" style="width:70px"></label>
+      <label>Classement (s) <input id="p-resultat" type="number" min="10" max="180" value="60" style="width:70px"></label>
+      <label><input type="checkbox" id="p-alterner"> Alterner les modes</label>
+    </div>
+    <div class="info">Choisissez <b>3 lieux par mode</b> (cochez-les, ou tirez-les au hasard avec 🎲). Les élèves ne les verront qu'au fur et à mesure.</div>
+    <div class="panneaux" id="panneaux"></div>
+    <p><button id="btn-creer" class="vert" disabled>Créer l'événement</button> <button class="gris" id="btn-annuler-prepa">Annuler</button> <span id="msg-prepa" class="err"></span></p>
+  </div>
+
+  <!-- Pilotage -->
+  <div id="bloc-pilote" class="cache">
+    <h2 id="pi-titre">Pilotage</h2>
+    <div class="ligne">
+      <div>Code : <span class="gros" id="pi-code"></span></div>
+      <div><input id="pi-lien" readonly size="46"> <button class="gris" id="btn-copier">Copier le lien</button></div>
+      <div id="pi-qr"></div>
+    </div>
+    <div class="info">Donnez le lien ou le code <b>au dernier moment</b>. Gardez cet onglet <b>ouvert et visible</b> pendant toute la partie : c'est lui qui pilote le jeu.</div>
+    <div class="ligne">
+      <span class="etat" id="pi-etat"></span> <span id="pi-chrono" class="gros" style="font-size:1.6em;letter-spacing:0"></span>
+    </div>
+    <div class="ligne" id="pi-lieu"></div>
+    <div class="ligne" id="pi-actions"></div>
+    <div class="ligne">
+      <button class="rouge" id="btn-terminer">⏹ Terminer</button>
+      <button class="rouge" id="btn-effacer">🗑 Effacer l'événement</button>
+      <button class="gris" id="btn-retour-liste">← Liste</button>
+    </div>
+    <div class="panneaux">
+      <div><h3>Joueurs (<span id="pi-nb">0</span>)</h3><table><thead><tr><th>Pseudo</th><th>Présent</th><th>Réponse</th><th>Total</th></tr></thead><tbody id="pi-joueurs"></tbody></table></div>
+      <div><h3>Classement</h3><table><thead><tr><th>#</th><th>Pseudo</th><th>Total</th></tr></thead><tbody id="pi-classement"></tbody></table></div>
+    </div>
+  </div>
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+import { getFirestore, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, onSnapshot, collection, query, where, writeBatch, serverTimestamp }
+  from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+import { firebaseConfig, ADMIN_EMAIL } from "./config.js";
+import { MODES, DUREES_DEFAUT, NB_PAR_MODE, chargerLieux, indexerLieux, mesurerDecalage, creerTicker, formatChrono, formatDecompteDepart,
+         distanceM, rayonMetres, pointsProximite, bonusRapidite } from "./evenement-commun.js";
+
+const app = initializeApp(firebaseConfig), auth = getAuth(app), db = getFirestore(app);
+const $ = id => document.getElementById(id);
+const esc = s => { const d = document.createElement('div'); d.textContent = String(s ?? ''); return d.innerHTML; };
+const ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+let MAIL = '', LIEUX = null, INDEX = {}, PROFIL = null;
+
+$('btn-login').onclick = async () => { try { await signInWithPopup(auth, new GoogleAuthProvider()); } catch (e) { $('msg-login').textContent = e.message; } };
+$('btn-logout').onclick = $('btn-logout2').onclick = () => signOut(auth);
+
+onAuthStateChanged(auth, async u => {
+  ['vue-login', 'vue-refus', 'vue-orga'].forEach(v => $(v).classList.add('cache'));
+  if (!u || u.isAnonymous) { $('vue-login').classList.remove('cache'); return; }
+  MAIL = (u.email || '').toLowerCase();
+  const superAdmin = MAIL === ADMIN_EMAIL.toLowerCase();
+  if (!superAdmin) {
+    try { const s = await getDoc(doc(db, 'enseignants', MAIL)); PROFIL = s.exists() ? s.data() : null; } catch (e) { PROFIL = null; }
+    if (!PROFIL) { $('refus-mail').textContent = "L'adresse " + MAIL + " n'est pas inscrite comme enseignant·e."; $('vue-refus').classList.remove('cache'); return; }
+  }
+  $('orga-mail').textContent = MAIL;
+  $('vue-orga').classList.remove('cache');
+  try { LIEUX = await chargerLieux(db); INDEX = indexerLieux(LIEUX); } catch (e) { console.error(e); }
+  afficherListe();
+});
+
+function vue(nom) { ['liste', 'prepa', 'pilote'].forEach(n => $('bloc-' + n).classList.toggle('cache', n !== nom)); }
+
+/* ================= Liste ================= */
+const LIBELLES = { salle: 'Salle ouverte', attente: 'Décompte', intro: 'Annonce', question: 'Question', resultat: 'Classement', fin: 'Terminé' };
+async function afficherListe() {
+  arreterPilotage(); vue('liste');
+  const corps = $('corps-evts'); corps.innerHTML = '<tr><td colspan="4">Chargement…</td></tr>';
+  const snap = await getDocs(query(collection(db, 'evenements'), where('proprio', '==', MAIL)));
+  corps.innerHTML = '';
+  if (snap.empty) corps.innerHTML = '<tr><td colspan="4">Aucun événement.</td></tr>';
+  snap.docs.forEach(d => {
+    const e = d.data(), tr = document.createElement('tr');
+    tr.innerHTML = `<td>${esc(e.titre)}</td><td><b>${esc(d.id)}</b></td><td>${esc(LIBELLES[e.etat] || e.etat)}</td><td></td>`;
+    const b1 = document.createElement('button'); b1.textContent = 'Reprendre'; b1.onclick = () => piloter(d.id);
+    const b2 = document.createElement('button'); b2.className = 'rouge'; b2.textContent = 'Effacer'; b2.style.marginLeft = '6px';
+    b2.onclick = async () => { if (confirm('Effacer définitivement « ' + e.titre + ' » et tous ses résultats ?')) { await effacerEvenement(d.id); afficherListe(); } };
+    tr.lastChild.append(b1, b2); corps.appendChild(tr);
+  });
+}
+$('btn-actualiser').onclick = afficherListe;
+$('btn-nouveau').onclick = ouvrirPreparation;
+$('btn-annuler-prepa').onclick = afficherListe;
+$('btn-retour-liste').onclick = afficherListe;
+
+async function effacerEvenement(code) {
+  for (const sous of ['reponses', 'joueurs', 'prive']) {
+    const s = await getDocs(collection(db, 'evenements', code, sous));
+    for (let i = 0; i < s.docs.length; i += 400) { const b = writeBatch(db); s.docs.slice(i, i + 400).forEach(d => b.delete(d.ref)); await b.commit(); }
+  }
+  await deleteDoc(doc(db, 'evenements', code));
+}
+
+/* ================= Préparation ================= */
+const selections = { deplacements: new Set(), pano: new Set(), photo: new Set() };
+let regionChoisie = null;
+
+function lignesPour(type) {
+  if (type === 'deplacements') return LIEUX.standard.map(l => ({ cle: 's_' + l.id, nom: l.nom, l }));
+  if (type === 'photo') return LIEUX.avance.map(l => ({ cle: 'a_' + l.id, nom: l.nom, l }));
+  const r = ((LIEUX.pano && LIEUX.pano.regions) || []).find(r => r.id === regionChoisie);
+  return r ? r.lieux.map(l => ({ cle: 'p_' + r.id + '_' + l.id, nom: l.nom, l })) : [];
+}
+
+function ouvrirPreparation() {
+  vue('prepa'); $('msg-prepa').textContent = '';
+  Object.values(selections).forEach(s => s.clear());
+  const regs = ((LIEUX.pano && LIEUX.pano.regions) || []).filter(r => r.lieux.length);
+  regionChoisie = regs.length ? regs[0].id : null;
+  const cont = $('panneaux'); cont.innerHTML = '';
+  ['deplacements', 'pano', 'photo'].forEach(type => cont.appendChild(construirePanneau(type, regs)));
+  majBoutonCreer();
+}
+
+function construirePanneau(type, regs) {
+  const div = document.createElement('div'); div.className = 'panneau';
+  div.innerHTML = `<h3>${MODES[type].icone} ${esc(MODES[type].titre)}</h3>`;
+  if (type === 'pano') {
+    const sel = document.createElement('select');
+    regs.forEach(r => { const o = document.createElement('option'); o.value = r.id; o.textContent = r.nom + ' (' + r.lieux.length + ')'; sel.appendChild(o); });
+    sel.onchange = () => { regionChoisie = sel.value; selections.pano.clear(); dessiner(); majBoutonCreer(); };
+    div.appendChild(sel);
+  }
+  const filtre = document.createElement('input'); filtre.type = 'search'; filtre.placeholder = 'Filtrer…'; filtre.style.cssText = 'width:100%;box-sizing:border-box;margin-top:4px';
+  const liste = document.createElement('div'); liste.className = 'liste';
+  const pied = document.createElement('div'); pied.className = 'ligne';
+  const compteur = document.createElement('b');
+  const bDe = document.createElement('button'); bDe.className = 'gris'; bDe.textContent = '🎲 Tirer ' + NB_PAR_MODE + ' au hasard';
+  const bVide = document.createElement('button'); bVide.className = 'gris'; bVide.textContent = 'Vider';
+  pied.append(compteur, bDe, bVide);
+  const apercu = document.createElement('img'); apercu.className = 'apercu'; apercu.style.display = 'none';
+  div.append(filtre, liste, pied, apercu);
+
+  function dessiner() {
+    const f = filtre.value.trim().toLowerCase();
+    liste.innerHTML = '';
+    lignesPour(type).filter(x => !f || x.nom.toLowerCase().includes(f)).forEach(x => {
+      const lab = document.createElement('label'); const cb = document.createElement('input'); cb.type = 'checkbox';
+      cb.style.cssText = 'width:auto;margin-right:6px'; cb.checked = selections[type].has(x.cle);
+      lab.classList.toggle('sel', cb.checked);
+      cb.onchange = () => {
+        if (cb.checked && selections[type].size >= NB_PAR_MODE) { cb.checked = false; return; }
+        cb.checked ? selections[type].add(x.cle) : selections[type].delete(x.cle);
+        lab.classList.toggle('sel', cb.checked); compteur.textContent = selections[type].size + ' / ' + NB_PAR_MODE; majBoutonCreer();
+      };
+      lab.onmouseenter = () => { if (x.l.photo) { apercu.src = 'photos/' + x.l.photo; apercu.style.display = 'block'; } else apercu.style.display = 'none'; };
+      lab.append(cb, document.createTextNode(x.nom)); liste.appendChild(lab);
+    });
+    compteur.textContent = selections[type].size + ' / ' + NB_PAR_MODE;
+  }
+  filtre.oninput = dessiner;
+  bDe.onclick = () => {
+    const tous = lignesPour(type).map(x => x.cle).sort(() => Math.random() - 0.5).slice(0, NB_PAR_MODE);
+    selections[type] = new Set(tous); dessiner(); majBoutonCreer();
+  };
+  bVide.onclick = () => { selections[type].clear(); dessiner(); majBoutonCreer(); };
+  div._dessiner = dessiner; dessiner();
+  return div;
+}
+function majBoutonCreer() { $('btn-creer').disabled = !Object.values(selections).every(s => s.size === NB_PAR_MODE); }
+
+function construirePlan() {
+  const D = [...selections.deplacements].map(cle => ({ type: 'deplacements', cle }));
+  const P = [...selections.pano].map(cle => ({ type: 'pano', cle }));
+  const F = [...selections.photo].map(cle => ({ type: 'photo', cle }));
+  if (!$('p-alterner').checked) return [...D, ...P, ...F];
+  const plan = []; for (let i = 0; i < NB_PAR_MODE; i++) plan.push(D[i], P[i], F[i]);
+  return plan;
+}
+
+$('btn-creer').onclick = async () => {
+  const msg = $('msg-prepa'); msg.textContent = ''; $('btn-creer').disabled = true;
+  try {
+    let code = '';
+    for (let essai = 0; essai < 10; essai++) {
+      code = Array.from(crypto.getRandomValues(new Uint8Array(5)), x => ALPHA[x % ALPHA.length]).join('');
+      if (!(await getDoc(doc(db, 'evenements', code))).exists()) break;
+    }
+    const plan = construirePlan();
+    const durees = { intro: +$('p-intro').value || DUREES_DEFAUT.intro, question: +$('p-question').value || DUREES_DEFAUT.question, resultat: +$('p-resultat').value || DUREES_DEFAUT.resultat };
+    await setDoc(doc(db, 'evenements', code), {
+      proprio: MAIL, titre: $('p-titre').value.trim() || 'Événement', creeLe: serverTimestamp(),
+      etat: 'salle', idx: -1, nb: plan.length, type: null, cle: null, suivant: null, solution: null,
+      resultats: [], classement: [], durees, phaseDebut: serverTimestamp(), phaseDuree: 0
+    });
+    await setDoc(doc(db, 'evenements', code, 'prive', 'plan'), { rounds: plan });
+    piloter(code);
+  } catch (e) { console.error(e); msg.textContent = 'Création impossible : ' + e.message; majBoutonCreer(); }
+};
+
+/* ================= Pilotage ================= */
+let code = '', evRef = null, ev = null, plan = [], joueurs = [], reps = [], decalage = 0;
+let offEv = null, offJ = null, offR = null, arretTicker = null, busy = false, idxEcoute = -2, verrouEcran = null;
+const maintenant = () => Date.now() + decalage;
+const restant = () => (ev && ev.phaseDebut) ? ev.phaseDuree - (maintenant() - ev.phaseDebut.toMillis()) / 1000 : 0;
+const present = j => j.vu && (maintenant() - j.vu.toMillis()) < 150000;
+
+function arreterPilotage() {
+  [offEv, offJ, offR].forEach(f => f && f()); offEv = offJ = offR = null;
+  if (arretTicker) { arretTicker(); arretTicker = null; }
+  if (verrouEcran) { try { verrouEcran.release(); } catch (e) {} verrouEcran = null; }
+  ev = null; idxEcoute = -2;
+}
+
+async function piloter(c) {
+  arreterPilotage(); code = c; vue('pilote');
+  evRef = doc(db, 'evenements', code);
+  const s = await getDoc(evRef);
+  if (!s.exists()) { alert('Événement introuvable.'); afficherListe(); return; }
+  const p = await getDoc(doc(db, 'evenements', code, 'prive', 'plan'));
+  plan = p.exists() ? p.data().rounds : [];
+  try { decalage = await mesurerDecalage(evRef, 'ping', () => updateDoc(evRef, { ping: serverTimestamp() })); } catch (e) { console.warn(e); decalage = 0; }
+  const lien = new URL('evenement.html?code=' + code, location.href).href;
+  $('pi-code').textContent = code; $('pi-lien').value = lien;
+  $('pi-qr').innerHTML = ''; try { new QRCode($('pi-qr'), { text: lien, width: 110, height: 110 }); } catch (e) {}
+  offEv = onSnapshot(evRef, snap => { if (!snap.exists()) return; ev = snap.data({ serverTimestamps: 'estimate' }); ecouterReponses(); dessinerPilote(); });
+  offJ = onSnapshot(collection(db, 'evenements', code, 'joueurs'), snap => { joueurs = snap.docs.map(d => ({ uid: d.id, ...d.data({ serverTimestamps: 'estimate' }) })); dessinerPilote(); });
+  arretTicker = creerTicker(tick, 500);
+  try { if (navigator.wakeLock) verrouEcran = await navigator.wakeLock.request('screen'); } catch (e) {}
+}
+document.addEventListener('visibilitychange', async () => {
+  if (document.visibilityState === 'visible' && offEv && navigator.wakeLock) { try { verrouEcran = await navigator.wakeLock.request('screen'); } catch (e) {} }
+});
+
+function ecouterReponses() {
+  if (!ev || ev.idx === idxEcoute) return;
+  idxEcoute = ev.idx; if (offR) offR();
+  reps = [];
+  if (ev.idx < 0) return;
+  offR = onSnapshot(query(collection(db, 'evenements', code, 'reponses'), where('idx', '==', ev.idx)), snap => { reps = snap.docs.map(d => d.data()); dessinerPilote(); });
+}
+
+async function transition(fn) {
+  if (busy) return; busy = true;
+  try { await fn(); } catch (e) { console.error(e); alert('Erreur : ' + e.message); } finally { busy = false; }
+}
+const durees = () => ev.durees || DUREES_DEFAUT;
+
+const lancerDecompte = minutes => transition(() => updateDoc(evRef, { etat: 'attente', phaseDebut: serverTimestamp(), phaseDuree: Math.max(0, minutes) * 60 }));
+const demarrerIntro = i => transition(() => updateDoc(evRef, {
+  etat: 'intro', idx: i, type: plan[i].type, cle: plan[i].cle, suivant: null, solution: null, resultats: [],
+  phaseDebut: serverTimestamp(), phaseDuree: durees().intro }));
+const demarrerQuestion = () => transition(() => updateDoc(evRef, { etat: 'question', phaseDebut: serverTimestamp(), phaseDuree: durees().question }));
+const terminer = () => transition(() => updateDoc(evRef, { etat: 'fin', phaseDebut: serverTimestamp(), phaseDuree: 0 }));
+
+function cloreQuestion() {
+  return transition(async () => {
+    const i = ev.idx, lieu = INDEX[plan[i].cle];
+    const [rs, js] = await Promise.all([
+      getDocs(query(collection(db, 'evenements', code, 'reponses'), where('idx', '==', i))),
+      getDocs(collection(db, 'evenements', code, 'joueurs'))
+    ]);
+    const pseudos = {}; js.docs.forEach(d => pseudos[d.id] = d.data().pseudo);
+    const debut = ev.phaseDebut.toMillis(), duree = ev.phaseDuree, R = rayonMetres(lieu.type, lieu.region);
+    const resultats = rs.docs.map(d => d.data()).map(r => {
+      const sec = Math.min(duree, Math.max(0, (r.t.toMillis() - debut) / 1000));
+      const dist = distanceM(lieu.lat, lieu.lon, r.lat, r.lon);
+      const prox = pointsProximite(dist, R), bonus = bonusRapidite(prox, sec, duree);
+      return { uid: r.uid, pseudo: pseudos[r.uid] || '?', lat: r.lat, lon: r.lon, d: Math.round(dist), sec: Math.round(sec * 10) / 10, prox, bonus, pts: prox + bonus };
+    }).sort((a, b) => b.pts - a.pts);
+    const totaux = new Map((ev.classement || []).map(c => [c.uid, { ...c }]));
+    js.docs.forEach(d => { if (!totaux.has(d.id)) totaux.set(d.id, { uid: d.id, pseudo: d.data().pseudo, total: 0 }); });
+    resultats.forEach(r => { const c = totaux.get(r.uid) || { uid: r.uid, pseudo: r.pseudo, total: 0 }; c.total += r.pts; totaux.set(r.uid, c); });
+    const classement = [...totaux.values()].sort((a, b) => b.total - a.total);
+    const suivant = plan[i + 1] ? { type: plan[i + 1].type, cle: plan[i + 1].cle } : null;
+    await updateDoc(evRef, { etat: 'resultat', phaseDebut: serverTimestamp(), phaseDuree: durees().resultat,
+      solution: { lat: lieu.lat, lon: lieu.lon, nom: lieu.nom }, resultats, classement, suivant });
+  });
+}
+
+// Passe à l'étape suivante (automatiquement en fin de décompte, ou à la main avec « Passer »)
+function etapeSuivante() {
+  if (!ev) return;
+  if (ev.etat === 'salle' || ev.etat === 'attente') return demarrerIntro(0);
+  if (ev.etat === 'intro') return demarrerQuestion();
+  if (ev.etat === 'question') return cloreQuestion();
+  if (ev.etat === 'resultat') return ev.idx + 1 < ev.nb ? demarrerIntro(ev.idx + 1) : terminer();
+}
+
+function toutRepondu() {
+  const pres = joueurs.filter(present);
+  if (!pres.length) return false;
+  const faits = new Set(reps.map(r => r.uid));
+  return pres.every(j => faits.has(j.uid));
+}
+
+function tick() {
+  if (!ev || busy) return;
+  const r = restant();
+  if (ev.etat === 'attente' || ev.etat === 'intro' || ev.etat === 'resultat') { if (r <= 0) etapeSuivante(); }
+  else if (ev.etat === 'question') { if (r <= 0 || (ev.phaseDuree - r >= 3 && toutRepondu())) cloreQuestion(); }
+  majChrono();
+}
+
+function majChrono() {
+  if (!ev) return;
+  const r = restant();
+  $('pi-chrono').textContent = ev.etat === 'attente' ? 'Départ dans ' + formatDecompteDepart(r) : (['intro', 'question', 'resultat'].includes(ev.etat) ? formatChrono(r) : '');
+}
+
+function dessinerPilote() {
+  if (!ev) return;
+  $('pi-titre').textContent = 'Pilotage — ' + ev.titre;
+  $('pi-etat').textContent = LIBELLES[ev.etat] || ev.etat;
+  const lieu = ev.idx >= 0 && plan[ev.idx] ? INDEX[plan[ev.idx].cle] : null;
+  $('pi-lieu').innerHTML = lieu ? 'Lieu <b>' + (ev.idx + 1) + ' / ' + ev.nb + '</b> — ' + esc(MODES[lieu.type].titre) + ' — <b>' + esc(lieu.nom) + '</b>' : '';
+  const pres = joueurs.filter(present);
+  $('pi-nb').textContent = pres.length + ' présent·s / ' + joueurs.length;
+  // Actions
+  const act = $('pi-actions'); act.innerHTML = '';
+  if (ev.etat === 'salle') {
+    act.innerHTML = '<label>Départ dans <input id="pi-min" type="number" min="0" max="60" value="3" style="width:60px"> min</label>';
+    const b = document.createElement('button'); b.className = 'vert'; b.textContent = '▶ Lancer le décompte'; b.onclick = () => lancerDecompte(+$('pi-min').value || 0);
+    act.appendChild(b);
+  }
+  if (ev.etat !== 'fin') {
+    const b = document.createElement('button'); b.textContent = ev.etat === 'salle' || ev.etat === 'attente' ? '⏭ Départ immédiat' : ev.etat === 'question' ? '⏭ Clore la question' : '⏭ Passer';
+    b.onclick = etapeSuivante; act.appendChild(b);
+  }
+  // Joueurs
+  const faits = new Set(reps.map(r => r.uid));
+  const tot = new Map((ev.classement || []).map(c => [c.uid, c.total]));
+  const corps = $('pi-joueurs'); corps.innerHTML = '';
+  joueurs.slice().sort((a, b) => String(a.pseudo).localeCompare(String(b.pseudo))).forEach(j => {
+    const tr = document.createElement('tr');
+    tr.innerHTML = `<td>${esc(j.pseudo)}</td><td>${present(j) ? '🟢' : '⚪'}</td><td>${ev.etat === 'question' || ev.etat === 'resultat' ? (faits.has(j.uid) ? '<span class="ok">✔</span>' : '…') : ''}</td><td>${tot.get(j.uid) ?? 0}</td>`;
+    corps.appendChild(tr);
+  });
+  const cl = $('pi-classement'); cl.innerHTML = '';
+  (ev.classement || []).slice(0, 15).forEach((c, i) => { const tr = document.createElement('tr'); tr.innerHTML = `<td>${i + 1}</td><td>${esc(c.pseudo)}</td><td><b>${c.total}</b></td>`; cl.appendChild(tr); });
+  majChrono();
+}
+
+$('btn-terminer').onclick = () => { if (confirm("Terminer l'événement maintenant ?")) terminer(); };
+$('btn-effacer').onclick = async () => {
+  if (!confirm("Effacer définitivement l'événement et tous ses résultats ?")) return;
+  const c = code; arreterPilotage(); await effacerEvenement(c); afficherListe();
+};
+$('btn-copier').onclick = () => navigator.clipboard.writeText($('pi-lien').value);
+</script>
+</body>
+</html>

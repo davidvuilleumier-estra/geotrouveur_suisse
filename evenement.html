@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Géotrouveur – Événement</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pannellum@2.5.6/build/pannellum.css"/>
+<script src="https://cdn.jsdelivr.net/npm/pannellum@2.5.6/build/pannellum.js"></script>
+<style>
+  body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: #1b2a3a url('fond_accueil.webp') center / cover fixed no-repeat; margin: 0; padding: 10px; color: #333; min-height: 100vh; box-sizing: border-box; }
+  .conteneur { width: min(100%, max(950px, 66vw)); margin: auto; }
+  .carte { background: rgba(255,255,255,0.96); border-radius: 18px; padding: 22px; box-shadow: 0 4px 25px rgba(0,0,0,.25); }
+  .petite { max-width: 430px; margin: 8vh auto 0; }
+  h2 { margin-top: 0; text-align: center; }
+  label { display: block; font-weight: bold; margin: 14px 0 4px; font-size: .9em; }
+  input { width: 100%; box-sizing: border-box; padding: 10px; border: 1px solid #ccc; border-radius: 8px; font-size: 1em; }
+  button.action { padding: 12px 25px; border: none; border-radius: 8px; cursor: pointer; font-weight: bold; background: #1a73e8; color: #fff; font-size: 1em; }
+  button.action:disabled { opacity: .5; cursor: not-allowed; }
+  .msg { color: #d93025; font-size: .9em; min-height: 1.2em; margin-top: 10px; }
+  .petit-texte { font-size: .8em; color: #666; margin-top: 8px; }
+  .centre { text-align: center; }
+  .barre-haut { display: flex; justify-content: space-between; align-items: center; background: rgba(255,255,255,.95); border-radius: 12px; padding: 10px 16px; margin-bottom: 10px; font-weight: bold; gap: 10px; flex-wrap: wrap; }
+  #chrono { font-family: monospace; font-size: 1.5em; background: #222; color: #fff; padding: 4px 14px; border-radius: 8px; }
+  .gros-decompte { font-size: 4em; font-weight: bold; color: #1a73e8; margin: 20px 0; }
+  .annonce-mode { font-size: 2.2em; margin: 10px 0; }
+  .annonce-mode small { display: block; font-size: .4em; color: #666; margin-top: 8px; font-weight: normal; }
+  .grille { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .grille > div { min-width: 0; }
+  .bloc { position: relative; border-radius: 10px; overflow: hidden; border: 1px solid #ddd; background: #f2f2f2; margin-bottom: 10px; }
+  #col-media[data-type=deplacements] .bloc { height: 294px; }
+  #col-media[data-type=photo] #photo-wrapper { height: 600px; }
+  #col-media[data-type=pano] #pano-wrapper { height: 600px; }
+  #photo-wrapper { display: flex; align-items: center; justify-content: center; }
+  #photoEnigme { max-width: 100%; max-height: 100%; object-fit: contain; }
+  #street-view, #panorama { width: 100%; height: 100%; }
+  #sv-bloc-logo { position: absolute; left: 0; bottom: 0; width: 100%; height: 30px; z-index: 5; background: transparent; }
+  #street-view a { pointer-events: none !important; cursor: default !important; }
+  #sv-msg { display: none; height: 100%; align-items: center; justify-content: center; color: #888; text-align: center; padding: 20px; }
+  #map { height: 600px; border-radius: 10px; border: 1px solid #ccc; }
+  #col-resultat { display: none; max-height: 600px; overflow-y: auto; background: #fff; border-radius: 10px; padding: 12px 16px; }
+  .barre-bas { display: flex; justify-content: space-between; align-items: center; background: rgba(255,255,255,.95); border-radius: 12px; padding: 12px 16px; margin-top: 10px; gap: 10px; }
+  table { width: 100%; border-collapse: collapse; margin: 6px 0 14px; font-size: .92em; }
+  th, td { padding: 6px 8px; text-align: left; border-bottom: 1px solid #eee; }
+  tr.moi { background: #e8f0fe; font-weight: bold; }
+  h3 { margin: 10px 0 4px; }
+  @media (max-width: 850px) {
+    .grille { grid-template-columns: 1fr; }
+    #col-media[data-type=deplacements] .bloc { height: 240px; }
+    #col-media[data-type=photo] #photo-wrapper, #col-media[data-type=pano] #pano-wrapper { height: 320px; }
+    #map { height: 340px; }
+    #col-resultat { max-height: none; }
+  }
+</style>
+</head>
+<body>
+<div class="conteneur">
+
+  <div id="v-chargement" class="carte petite centre">Chargement…</div>
+
+  <div id="v-entree" class="carte petite" style="display:none">
+    <h2>🏁 Événement GéoTrouveur</h2>
+    <label for="inp-code">Code de l'événement</label>
+    <input id="inp-code" autocomplete="off" autocapitalize="characters" maxlength="8" placeholder="Donné par ton enseignant·e">
+    <label for="inp-pseudo">Ton pseudo (3 à 16 caractères)</label>
+    <input id="inp-pseudo" autocomplete="off" maxlength="16" placeholder="Ex. : Aigle_rapide">
+    <div class="petit-texte">N'utilise pas ton vrai nom. Aucun compte n'est nécessaire : tes résultats sont effacés à la fin de l'événement.</div>
+    <div class="msg" id="msg-entree"></div>
+    <div class="centre"><button id="btn-entrer" class="action">Entrer</button></div>
+  </div>
+
+  <div id="v-salle" class="carte petite centre" style="display:none">
+    <h2 id="salle-titre">🏁 Événement</h2>
+    <p id="salle-msg">La salle est ouverte. L'enseignant·e va lancer le départ.</p>
+    <div class="gros-decompte" id="salle-decompte"></div>
+    <p class="petit-texte">Reste sur cette page. Le jeu démarrera tout seul.</p>
+  </div>
+
+  <div id="v-intro" class="carte petite centre" style="display:none">
+    <div class="petit-texte" id="intro-num"></div>
+    <div class="annonce-mode" id="intro-mode"></div>
+    <div class="gros-decompte" id="intro-decompte"></div>
+  </div>
+
+  <div id="v-jeu" style="display:none">
+    <div class="barre-haut"><span id="entete-titre"></span><span id="entete-pseudo" style="font-weight:normal;color:#555"></span><span id="chrono">00:00</span></div>
+    <div class="grille">
+      <div>
+        <div id="col-media" data-type="photo">
+          <div class="bloc" id="sv-wrapper" style="display:none"><div id="street-view"></div><div id="sv-bloc-logo"></div><div id="sv-msg">Pas de Street View ici. Aide-toi de la photo !</div></div>
+          <div class="bloc" id="photo-wrapper" style="display:none"><img id="photoEnigme" alt="Photo du lieu à trouver"></div>
+          <div class="bloc" id="pano-wrapper" style="display:none"><div id="panorama"></div></div>
+        </div>
+        <div id="col-resultat"></div>
+      </div>
+      <div><div id="map"></div></div>
+    </div>
+    <div class="barre-bas"><div id="statut">Place ta punaise sur la carte.</div><button id="btnValider" class="action" disabled>Valider</button></div>
+  </div>
+
+  <div id="v-fin" class="carte" style="display:none">
+    <h2>🏆 Classement final</h2>
+    <div id="fin-contenu"></div>
+    <p class="petit-texte centre">Merci d'avoir joué ! Les données de cet événement seront effacées.</p>
+  </div>
+
+</div>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import { initializeAuth, browserSessionPersistence, onAuthStateChanged, signInAnonymously } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+import { getFirestore, doc, getDoc, getDocs, setDoc, updateDoc, onSnapshot, collection, query, where, serverTimestamp }
+  from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+import { firebaseConfig, GOOGLE_MAPS_KEY } from "./config.js";
+import { MODES, chargerLieux, indexerLieux, mesurerDecalage, formatDecompteDepart, formatChrono, formatDistance } from "./evenement-commun.js";
+
+// Instance séparée : la session d'un joueur ne se mélange ni avec le jeu principal ni avec l'administration
+const app = initializeApp(firebaseConfig, 'evenement');
+const auth = initializeAuth(app, { persistence: browserSessionPersistence });
+const db = getFirestore(app);
+const $ = id => document.getElementById(id);
+const esc = s => { const d = document.createElement('div'); d.textContent = String(s ?? ''); return d.innerHTML; };
+
+let code = '', uid = '', pseudo = '', evRef = null, jRef = null, ev = null, decalage = 0;
+let LIEUX = null, INDEX = {}, map = null, marqueurs = [], panoViewer = null, svPanorama = null, mapsPromise = null;
+let guess = null, dejaRepondu = false, cleRendu = '';
+const maintenant = () => Date.now() + decalage;
+const restant = () => (ev && ev.phaseDebut) ? ev.phaseDuree - (maintenant() - ev.phaseDebut.toMillis()) / 1000 : 0;
+
+/* ---------- Filtre de pseudos (première barrière ; l'enseignant garde la main) ---------- */
+const MOTS_LONGS = ['merde','putain','salope','connard','connasse','encule','nazi','hitler','pute','nique','batard','pedophile','viol'];
+const MOTS_COURTS = ['fdp','ntm','pd','tg','con','cul','bite','sexe'];
+const normaliser = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/0/g,'o').replace(/1/g,'i').replace(/3/g,'e').replace(/4/g,'a').replace(/5/g,'s').replace(/[^a-z]/g,'');
+const pseudoInterdit = p => { const n = normaliser(p); return MOTS_LONGS.some(w => n.includes(w)) || MOTS_COURTS.includes(n); };
+
+function montrer(nom) {
+  ['chargement', 'entree', 'salle', 'intro', 'jeu', 'fin'].forEach(n => { $('v-' + n).style.display = n === nom ? 'block' : 'none'; });
+}
+
+/* ---------- Connexion et entrée ---------- */
+function connecter() {
+  return new Promise((resolve, reject) => {
+    const off = onAuthStateChanged(auth, u => {
+      if (u) { off(); resolve(u); } else signInAnonymously(auth).catch(reject);
+    });
+  });
+}
+
+async function demarrer() {
+  try {
+    const user = await connecter();
+    uid = user.uid;
+    LIEUX = await chargerLieux(db); INDEX = indexerLieux(LIEUX);
+    const c = (new URLSearchParams(location.search).get('code') || '').trim().toUpperCase();
+    if (c) {
+      $('inp-code').value = c;
+      const j = await getDoc(doc(db, 'evenements', c, 'joueurs', uid));
+      if (j.exists()) { code = c; await rejoindre(j.data().pseudo); return; }
+    }
+    montrer('entree');
+  } catch (e) {
+    console.error(e);
+    $('v-chargement').textContent = "Connexion impossible. Vérifie ta connexion puis recharge la page.";
+  }
+}
+
+async function entrer() {
+  const msg = $('msg-entree'); msg.textContent = '';
+  const c = $('inp-code').value.trim().toUpperCase(), p = $('inp-pseudo').value.trim();
+  if (!c) { msg.textContent = "Entre le code de l'événement."; return; }
+  if (p.length < 3 || p.length > 16) { msg.textContent = "Le pseudo doit avoir entre 3 et 16 caractères."; return; }
+  if (!/^[\p{L}\p{N}_\-. ']+$/u.test(p)) { msg.textContent = "Caractères autorisés : lettres, chiffres, espace, _ - . '"; return; }
+  if (pseudoInterdit(p)) { msg.textContent = "Ce pseudo n'est pas autorisé. Choisis-en un autre."; return; }
+  $('btn-entrer').disabled = true;
+  try {
+    const e = await getDoc(doc(db, 'evenements', c));
+    if (!e.exists()) { msg.textContent = "Code inconnu. Vérifie-le auprès de ton enseignant·e."; return; }
+    if (e.data().etat === 'fin') { msg.textContent = "Cet événement est terminé."; return; }
+    const dup = await getDocs(query(collection(db, 'evenements', c, 'joueurs'), where('pseudo', '==', p)));
+    if (dup.docs.some(d => d.id !== uid)) { msg.textContent = "Ce pseudo est déjà pris dans cet événement. Choisis-en un autre."; return; }
+    await setDoc(doc(db, 'evenements', c, 'joueurs', uid), { pseudo: p, vu: serverTimestamp() });
+    code = c; await rejoindre(p);
+  } catch (e) { console.error(e); msg.textContent = "Impossible d'entrer. Réessaie."; }
+  finally { $('btn-entrer').disabled = false; }
+}
+
+async function rejoindre(p) {
+  pseudo = p;
+  evRef = doc(db, 'evenements', code); jRef = doc(db, 'evenements', code, 'joueurs', uid);
+  try { decalage = await mesurerDecalage(jRef, 'vu', () => updateDoc(jRef, { vu: serverTimestamp() })); }
+  catch (e) { console.warn('Décalage horloge non mesuré', e); }
+  setInterval(() => updateDoc(jRef, { vu: serverTimestamp() }).catch(() => {}), 60000);   // signal de présence
+  $('entete-pseudo').textContent = pseudo + ' · ' + code;
+  onSnapshot(evRef, snap => {
+    if (!snap.exists()) { ev = null; montrer('salle'); $('salle-titre').textContent = '🏁 Événement terminé'; $('salle-msg').textContent = "L'événement a été supprimé par l'enseignant·e."; $('salle-decompte').textContent = ''; return; }
+    ev = snap.data({ serverTimestamps: 'estimate' }); render();
+  }, e => console.error(e));
+  setInterval(majDecomptes, 250);
+}
+
+/* ---------- Affichage selon l'étape ---------- */
+function render() {
+  if (!ev) return;
+  const k = ev.etat + '|' + ev.idx;
+  switch (ev.etat) {
+    case 'salle': case 'attente':
+      montrer('salle'); $('salle-titre').textContent = '🏁 ' + (ev.titre || 'Événement');
+      $('salle-msg').textContent = ev.etat === 'salle' ? "La salle est ouverte. L'enseignant·e va lancer le départ." : "Le départ approche. Prépare-toi !";
+      if (ev.etat === 'salle') $('salle-decompte').textContent = '';
+      break;
+    case 'intro': {
+      montrer('intro');
+      const m = MODES[ev.type] || { titre: '', icone: '', aide: '' };
+      $('intro-num').textContent = 'Lieu ' + (ev.idx + 1) + ' / ' + ev.nb;
+      $('intro-mode').innerHTML = esc(m.icone) + ' ' + esc(m.titre) + '<small>' + esc(m.aide) + '</small>';
+      break;
+    }
+    case 'question':
+      montrer('jeu'); if (k !== cleRendu) { cleRendu = k; preparerQuestion(); } break;
+    case 'resultat':
+      montrer('jeu'); if (k !== cleRendu) { cleRendu = k; afficherResultat(); } break;
+    case 'fin':
+      montrer('fin'); remplirFin(); break;
+  }
+  majDecomptes();
+}
+
+function majDecomptes() {
+  if (!ev) return;
+  const r = restant();
+  if (ev.etat === 'attente') $('salle-decompte').textContent = 'Départ dans ' + formatDecompteDepart(r);
+  else if (ev.etat === 'intro') $('intro-decompte').textContent = Math.max(0, Math.ceil(r));
+  else if (ev.etat === 'question') {
+    $('chrono').textContent = formatChrono(r);
+    if (r <= 0) { $('btnValider').disabled = true; if (!dejaRepondu) $('statut').textContent = "Temps écoulé…"; }
+  } else if (ev.etat === 'resultat') {
+    $('chrono').textContent = formatChrono(r);
+    $('statut').textContent = ev.idx + 1 < ev.nb ? 'Prochain lieu dans ' + Math.max(0, Math.ceil(r)) + ' s' : 'Classement final dans ' + Math.max(0, Math.ceil(r)) + ' s';
+  }
+}
+
+/* ---------- Carte ---------- */
+function assurerCarte() {
+  if (map) return;
+  const attr = 'Données cartographiques : © swisstopo';
+  const plan = L.tileLayer('https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.pixelkarte-farbe/default/current/3857/{z}/{x}/{y}.jpeg', { maxZoom: 22, maxNativeZoom: 18, attribution: attr });
+  const aerien = L.tileLayer('https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swissimage/default/current/3857/{z}/{x}/{y}.jpeg', { maxZoom: 22, maxNativeZoom: 19, attribution: attr });
+  map = L.map('map', { center: [46.8, 8.2], zoom: 7.5, maxZoom: 22, layers: [plan] });
+  L.control.layers({ "🗺️ Carte": plan, "✈️ Vue aérienne": aerien }, null, { collapsed: false }).addTo(map);
+  map.on('click', e => {
+    if (!ev || ev.etat !== 'question' || dejaRepondu || restant() <= 0) return;
+    guess = e.latlng;
+    if (guess && marqueurs.guess) marqueurs.guess.setLatLng(e.latlng);
+    else marqueurs.guess = L.marker(e.latlng).addTo(map);
+    $('btnValider').disabled = false;
+  });
+}
+function nettoyerCarte() { Object.values(marqueurs).forEach(m => map.removeLayer(m)); marqueurs = {}; guess = null; }
+const iconeRouge = () => L.icon({ iconUrl: 'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-2x-red.png', iconSize: [25, 41], iconAnchor: [12, 41] });
+
+function chargerGoogleMaps() {
+  if (mapsPromise) return mapsPromise;
+  mapsPromise = new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = `https://maps.googleapis.com/maps/api/js?key=${GOOGLE_MAPS_KEY}&v=quarterly`;
+    s.onload = resolve; s.onerror = reject; document.head.appendChild(s);
+  });
+  return mapsPromise;
+}
+async function streetView(lieu) {
+  const msg = $('sv-msg'), div = $('street-view'); msg.style.display = 'none'; div.style.display = 'block';
+  try { await chargerGoogleMaps(); } catch (e) { div.style.display = 'none'; msg.style.display = 'flex'; return; }
+  new google.maps.StreetViewService().getPanorama({ location: { lat: lieu.lat, lng: lieu.lon }, radius: 50 }, (data, status) => {
+    if (status === google.maps.StreetViewStatus.OK) {
+      if (!svPanorama) svPanorama = new google.maps.StreetViewPanorama(div, { addressControl: false, showRoadLabels: false, fullscreenControl: false });
+      svPanorama.setPano(data.location.pano); svPanorama.setVisible(true);
+    } else { div.style.display = 'none'; msg.style.display = 'flex'; }
+  });
+}
+function detruirePano() { if (panoViewer) { try { panoViewer.destroy(); } catch (e) {} panoViewer = null; } }
+
+/* ---------- Question ---------- */
+function preparerQuestion() {
+  const lieu = INDEX[ev.cle], type = ev.type;
+  $('col-resultat').style.display = 'none'; $('col-media').style.display = 'block'; $('col-media').dataset.type = type;
+  $('entete-titre').textContent = 'Lieu ' + (ev.idx + 1) + ' / ' + ev.nb + ' — ' + (MODES[type] ? MODES[type].titre : '');
+  assurerCarte(); nettoyerCarte(); detruirePano();
+  const reg = lieu && lieu.region;
+  map.setView(type === 'pano' && reg ? reg.centre : [46.8, 8.2], type === 'pano' && reg ? (reg.zoom || 14) : 7.5);
+  setTimeout(() => map.invalidateSize(), 80);
+  dejaRepondu = sessionStorage.getItem('rep_' + code + '_' + ev.idx) === '1';
+  $('btnValider').style.display = 'inline-block'; $('btnValider').disabled = true;
+  $('statut').textContent = dejaRepondu ? 'Réponse déjà envoyée ✅. En attente des autres joueurs…' : 'Place ta punaise sur la carte.';
+  $('sv-wrapper').style.display = type === 'deplacements' ? 'block' : 'none';
+  $('photo-wrapper').style.display = (type === 'deplacements' || type === 'photo') ? 'flex' : 'none';
+  $('pano-wrapper').style.display = type === 'pano' ? 'block' : 'none';
+  if (!lieu) { $('statut').textContent = "Lieu introuvable. Préviens l'enseignant·e."; return; }
+  if (type === 'pano') {
+    try {
+      panoViewer = pannellum.viewer('panorama', { type: 'equirectangular', panorama: lieu.url, autoLoad: true, compass: false, showZoomCtrl: true, showFullscreenCtrl: false });
+      panoViewer.on('error', () => { $('statut').textContent = "Panorama indisponible. Préviens l'enseignant·e."; });
+    } catch (e) { console.error(e); }
+  } else {
+    const img = $('photoEnigme'); img.onerror = () => { $('statut').textContent = "Photo indisponible. Préviens l'enseignant·e."; }; img.src = 'photos/' + lieu.photo;
+    if (type === 'deplacements') streetView(lieu);
+  }
+}
+
+async function valider() {
+  if (!guess || dejaRepondu || !ev || ev.etat !== 'question' || restant() <= 0) return;
+  const idx = ev.idx, btn = $('btnValider'); btn.disabled = true;
+  try {
+    await setDoc(doc(db, 'evenements', code, 'reponses', idx + '_' + uid), { idx, uid, lat: guess.lat, lon: guess.lng, t: serverTimestamp() });
+    sessionStorage.setItem('rep_' + code + '_' + idx, '1'); dejaRepondu = true;
+    $('statut').textContent = 'Réponse envoyée ✅. En attente des autres joueurs…';
+  } catch (e) {
+    console.error(e);
+    $('statut').textContent = "Réponse refusée (temps écoulé ou déjà envoyée).";
+  }
+}
+
+/* ---------- Résultats ---------- */
+function tableauClassement(liste, n, colonnes) {
+  const moi = liste.findIndex(j => j.uid === uid);
+  const lignes = liste.slice(0, n).map((j, i) => [i, j]);
+  if (moi >= n) lignes.push([moi, liste[moi]]);
+  return '<table><thead><tr><th>Rang</th><th>Pseudo</th>' + colonnes.map(c => '<th>' + c.titre + '</th>').join('') + '</tr></thead><tbody>' +
+    lignes.map(([i, j]) => '<tr' + (j.uid === uid ? ' class="moi"' : '') + '><td>' + (i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : '') + ' ' + (i + 1) + '</td><td>' + esc(j.pseudo) + '</td>' +
+      colonnes.map(c => '<td>' + c.val(j) + '</td>').join('') + '</tr>').join('') + '</tbody></table>';
+}
+
+function precharger(s) {
+  if (!s) return; const l = INDEX[s.cle]; if (!l) return;
+  const im = new Image();
+  if (s.type === 'pano') { im.crossOrigin = 'anonymous'; im.src = l.url; } else im.src = 'photos/' + l.photo;
+}
+
+function afficherResultat() {
+  detruirePano();
+  $('col-media').style.display = 'none'; $('col-resultat').style.display = 'block';
+  assurerCarte(); nettoyerCarte();
+  $('btnValider').style.display = 'none';
+  const sol = ev.solution, res = ev.resultats || [], mine = res.find(r => r.uid === uid);
+  if (sol) {
+    marqueurs.sol = L.marker([sol.lat, sol.lon], { icon: iconeRouge() }).addTo(map);
+    const pts = [[sol.lat, sol.lon]];
+    if (mine) {
+      marqueurs.mine = L.marker([mine.lat, mine.lon]).addTo(map);
+      marqueurs.ligne = L.polyline([[sol.lat, sol.lon], [mine.lat, mine.lon]], { color: '#d32f2f', weight: 3, dashArray: '5, 10' }).addTo(map);
+      pts.push([mine.lat, mine.lon]);
+    }
+    setTimeout(() => { map.invalidateSize(); map.fitBounds(L.latLngBounds(pts).pad(0.4), { maxZoom: 18 }); }, 80);
+  }
+  let h = '<h3>📍 ' + esc(sol ? sol.nom : '') + '</h3>';
+  h += mine
+    ? '<p>Ta réponse : à <b>' + formatDistance(mine.d) + '</b> · <b>' + mine.pts + ' pts</b> <small>(proximité ' + mine.prox + ' + rapidité ' + mine.bonus + ', en ' + mine.sec + ' s)</small></p>'
+    : "<p>Tu n'as pas répondu à temps : <b>0 pt</b>.</p>";
+  if (res.length) h += '<h3>Ce lieu</h3>' + tableauClassement(res, 8, [{ titre: 'Distance', val: j => formatDistance(j.d) }, { titre: 'Points', val: j => '<b>' + j.pts + '</b>' }]);
+  h += '<h3>Classement général</h3>' + tableauClassement(ev.classement || [], 10, [{ titre: 'Total', val: j => '<b>' + j.total + ' pts</b>' }]);
+  $('col-resultat').innerHTML = h;
+  precharger(ev.suivant);
+}
+
+function remplirFin() {
+  const cl = ev.classement || [];
+  $('fin-contenu').innerHTML = cl.length ? tableauClassement(cl, 10, [{ titre: 'Total', val: j => '<b>' + j.total + ' pts</b>' }]) : '<p class="centre">Aucun score.</p>';
+  detruirePano();
+}
+
+$('btn-entrer').addEventListener('click', entrer);
+$('inp-pseudo').addEventListener('keydown', e => { if (e.key === 'Enter') entrer(); });
+$('btnValider').addEventListener('click', valider);
+demarrer();
+</script>
+</body>
+</html>
