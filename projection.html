@@ -50,7 +50,7 @@
 <body>
 <div id="bandeau"><span id="b-titre">🏁 Géotrouveur</span><span id="pause">⏸ PAUSE</span><span id="b-chrono" class="chrono">--:--</span></div>
 <main>
-  <div id="login"><div>Connecte-toi avec ton compte enseignant pour afficher l'écran de projection.</div><button id="btn-login">Se connecter avec Google</button><div id="erreur"></div></div>
+  <div id="login"><div>Connecte-toi avec ton compte enseignant pour afficher l'écran de projection.</div><button id="btn-login">Se connecter avec Google</button><div id="erreur"></div><div id="choix" style="display:none;text-align:center"></div></div>
 
   <div class="centre" id="v-chargement" style="display:flex"><div class="moyen">Chargement…</div></div>
 
@@ -103,7 +103,7 @@
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
-import { getFirestore, doc, getDoc, updateDoc, onSnapshot, collection, query, where, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+import { getFirestore, doc, getDoc, getDocs, updateDoc, onSnapshot, collection, query, where, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { firebaseConfig, GOOGLE_MAPS_KEY } from "./config.js";
 import { MODES, chargerLieux, indexerLieux, mesurerDecalage, formatDecompteDepart, formatChrono, formatDistance } from "./evenement-commun.js";
 
@@ -129,7 +129,7 @@ $('btn-login').onclick = async () => { try { await signInWithPopup(auth, new Goo
 
 onAuthStateChanged(auth, async u => {
   if (!u || u.isAnonymous) { montrer('login'); return; }
-  if (!code) { montrer('login'); $('erreur').textContent = "Aucun code d'événement dans l'adresse."; return; }
+  if (!code) { await proposerEvenements(u); return; }
   try {
     const L = await chargerLieux(db); INDEX = indexerLieux(L);
     evRef = doc(db, 'evenements', code);
@@ -144,7 +144,22 @@ onAuthStateChanged(auth, async u => {
     setInterval(majVivant, 300);
   } catch (e) { fatal(e); }
 });
-function fatal(e) { console.error(e); montrer('login'); $('erreur').textContent = "Accès impossible : " + (e.message || e) + " (connecte-toi avec le compte qui a créé l'événement)."; }
+// Sans code dans l'adresse : liste des événements de l'enseignant connecté
+async function proposerEvenements(u) {
+  montrer('login'); $('btn-login').style.display = 'none';
+  $('erreur').textContent = ''; $('choix').style.display = 'block'; $('choix').innerHTML = 'Chargement de tes événements…';
+  try {
+    const snap = await getDocs(query(collection(db, 'evenements'), where('proprio', '==', (u.email || '').toLowerCase())));
+    if (snap.empty) { $('choix').innerHTML = "Aucun événement. Crée-en un dans <b>organiser.html</b>."; return; }
+    $('choix').innerHTML = '<div style="margin-bottom:12px">Choisis l\'événement à projeter :</div>';
+    snap.docs.forEach(d => {
+      const b = document.createElement('button'); b.className = 'b'; b.style.margin = '6px';
+      b.textContent = (d.data().titre || 'Événement') + ' — ' + d.id; b.onclick = () => { location.href = 'projection.html?code=' + d.id; };
+      $('choix').appendChild(b);
+    });
+  } catch (e) { $('choix').textContent = ''; $('erreur').textContent = 'Lecture impossible : ' + e.message; }
+}
+function fatal(e) { console.error(e); montrer('login'); $('btn-login').style.display = 'none'; $('erreur').textContent = "Accès impossible : " + (e.message || e) + " (connecte-toi avec le compte qui a créé l'événement)."; }
 
 function ecouterReponses() {
   if (!ev || ev.idx === idxEcoute) return;
