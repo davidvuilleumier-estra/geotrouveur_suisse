@@ -15,8 +15,15 @@
   .carte { background: rgba(255,255,255,0.96); border-radius: 18px; padding: 22px; box-shadow: 0 4px 25px rgba(0,0,0,.25); }
   .petite { max-width: 430px; margin: 8vh auto 0; }
   h2 { margin-top: 0; text-align: center; }
-  label { display: block; font-weight: bold; margin: 14px 0 4px; font-size: .9em; }
-  input { width: 100%; box-sizing: border-box; padding: 10px; border: 1px solid #ccc; border-radius: 8px; font-size: 1em; }
+  .carte label { display: block; font-weight: bold; margin: 14px 0 4px; font-size: .9em; }
+  .carte input[type=text], .carte input:not([type]) { width: 100%; box-sizing: border-box; padding: 10px; border: 1px solid #ccc; border-radius: 8px; font-size: 1em; }
+  .leaflet-control-layers { font-size: 12px; }
+  .leaflet-control-layers-expanded { padding: 3px 8px 3px 6px; }
+  .leaflet-control-layers label { margin: 0; font-weight: normal; }
+  #photoEnigme { cursor: zoom-in; }
+  #lightbox { display: none; position: fixed; inset: 0; z-index: 10000; background: rgba(0,0,0,.88); align-items: center; justify-content: center; cursor: zoom-out; }
+  #lightbox img { max-width: 96vw; max-height: 94vh; object-fit: contain; }
+  #lightbox .fermer { position: fixed; top: 12px; right: 18px; color: #fff; font-size: 2.2em; line-height: 1; }
   button.action { padding: 12px 25px; border: none; border-radius: 8px; cursor: pointer; font-weight: bold; background: #1a73e8; color: #fff; font-size: 1em; }
   button.action:disabled { opacity: .5; cursor: not-allowed; }
   .msg { color: #d93025; font-size: .9em; min-height: 1.2em; margin-top: 10px; }
@@ -100,6 +107,8 @@
     <div class="barre-bas"><div id="statut">Place ta punaise sur la carte.</div><button id="btnValider" class="action" disabled>Valider</button></div>
   </div>
 
+  <div id="lightbox"><span class="fermer">✕</span><img alt="Photo agrandie"></div>
+
   <div id="v-fin" class="carte" style="display:none">
     <h2>🏆 Classement final</h2>
     <div id="fin-contenu"></div>
@@ -137,6 +146,7 @@ const pseudoInterdit = p => { const n = normaliser(p); return MOTS_LONGS.some(w 
 
 function montrer(nom) {
   ['chargement', 'entree', 'salle', 'intro', 'jeu', 'fin'].forEach(n => { $('v-' + n).style.display = n === nom ? 'block' : 'none'; });
+  $('lightbox').style.display = 'none';
 }
 
 /* ---------- Connexion et entrée ---------- */
@@ -248,7 +258,7 @@ function assurerCarte() {
   const plan = L.tileLayer('https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.pixelkarte-farbe/default/current/3857/{z}/{x}/{y}.jpeg', { maxZoom: 22, maxNativeZoom: 18, attribution: attr });
   const aerien = L.tileLayer('https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swissimage/default/current/3857/{z}/{x}/{y}.jpeg', { maxZoom: 22, maxNativeZoom: 19, attribution: attr });
   map = L.map('map', { center: [46.8, 8.2], zoom: 7.5, maxZoom: 22, layers: [plan] });
-  L.control.layers({ "🗺️ Carte": plan, "✈️ Vue aérienne": aerien }, null, { collapsed: false }).addTo(map);
+  L.control.layers({ "Carte": plan, "Vue aér.": aerien }, null, { collapsed: false }).addTo(map);
   map.on('click', e => {
     if (!ev || ev.etat !== 'question' || dejaRepondu || restant() <= 0) return;
     guess = e.latlng;
@@ -369,6 +379,9 @@ function remplirFin() {
   detruirePano();
 }
 
+$('photoEnigme').addEventListener('click', () => { $('lightbox').querySelector('img').src = $('photoEnigme').src; $('lightbox').style.display = 'flex'; });
+$('lightbox').addEventListener('click', () => { $('lightbox').style.display = 'none'; });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') $('lightbox').style.display = 'none'; });
 $('btn-entrer').addEventListener('click', entrer);
 $('inp-pseudo').addEventListener('keydown', e => { if (e.key === 'Enter') entrer(); });
 $('btnValider').addEventListener('click', valider);

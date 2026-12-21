@@ -12,8 +12,8 @@ export const NB_PAR_MODE = 3;
 
 // ---------- Points ----------
 // Proximité : 1000 points si on est tout près, puis décroissance régulière jusqu'à 0 au rayon limite.
-// Rapidité : bonus jusqu'à 300 points, proportionnel à la proximité (un clic au hasard ne rapporte rien).
-export const BAREME = { max: 1000, bonusMax: 300, raideur: 5, rayonSuisse: 300000, rayonPanoDefaut: 1000 };
+// Rapidité : bonus jusqu'à 150 points, proportionnel à la proximité (un clic au hasard ne rapporte rien).
+export const BAREME = { max: 1000, bonusMax: 150, raideur: 5, rayonSuisse: 300000, rayonPanoDefaut: 1000 };
 
 export function rayonMetres(type, region) {
   return type === 'pano' ? ((region && region.rayon) || BAREME.rayonPanoDefaut) : BAREME.rayonSuisse;
