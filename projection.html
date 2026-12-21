@@ -1,0 +1,289 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Géotrouveur – Écran de projection</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pannellum@2.5.6/build/pannellum.css"/>
+<script src="https://cdn.jsdelivr.net/npm/pannellum@2.5.6/build/pannellum.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/canvas-confetti@1.9.3/dist/confetti.browser.min.js"></script>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { font-family: 'Segoe UI', Tahoma, sans-serif; background: #10243b; color: #fff; overflow: hidden; }
+  #bandeau { height: 78px; display: flex; align-items: center; justify-content: space-between; padding: 0 28px; background: #0a1829; font-size: 1.6rem; font-weight: bold; gap: 20px; }
+  #bandeau .chrono { font-family: monospace; font-size: 2.6rem; background: #fff; color: #10243b; padding: 2px 20px; border-radius: 12px; min-width: 150px; text-align: center; }
+  #pause { display: none; background: #f9ab00; color: #000; padding: 4px 16px; border-radius: 10px; }
+  main { height: calc(100vh - 78px); padding: 18px 28px; }
+  .vue { display: none; height: 100%; }
+  .centre { display: none; height: 100%; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+  .grand { font-size: 5rem; font-weight: bold; margin: 10px 0; }
+  .enorme { font-size: 9rem; font-weight: bold; color: #8ab4f8; margin: 10px 0; }
+  .moyen { font-size: 1.8rem; opacity: .9; }
+  .code { font-size: 6rem; letter-spacing: 14px; color: #8ab4f8; font-weight: bold; }
+  .pastilles { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; max-width: 1300px; margin-top: 20px; }
+  .pastille { background: #1d3a5c; padding: 8px 18px; border-radius: 22px; font-size: 1.4rem; }
+  .pastille.ok { background: #1e8e3e; }
+  .pastille.hors { background: #333; opacity: .55; }
+  .deux { display: grid; grid-template-columns: 1fr 380px; gap: 18px; height: 100%; }
+  .deux.large { grid-template-columns: 1fr 520px; }
+  .media { display: flex; gap: 12px; height: 100%; min-height: 0; }
+  .bloc { position: relative; flex: 1; min-width: 0; border-radius: 14px; overflow: hidden; background: #000; display: none; }
+  .bloc img { width: 100%; height: 100%; object-fit: contain; }
+  #sv, #pano, #carte { width: 100%; height: 100%; }
+  .panneau { background: #17304f; border-radius: 14px; padding: 16px 20px; overflow-y: auto; }
+  .panneau h3 { margin: 0 0 8px; font-size: 1.5rem; }
+  table { width: 100%; border-collapse: collapse; font-size: 1.35rem; margin-bottom: 16px; }
+  th, td { padding: 6px 8px; text-align: left; border-bottom: 1px solid #2c4a70; }
+  .podium { display: flex; align-items: flex-end; gap: 22px; margin: 20px 0; }
+  .marche { width: 280px; background: #1d3a5c; border-radius: 14px 14px 0 0; padding: 16px 10px; font-size: 2rem; font-weight: bold; }
+  .marche small { display: block; font-weight: normal; font-size: 1.3rem; margin-top: 6px; }
+  #login { display: none; height: 100%; align-items: center; justify-content: center; flex-direction: column; gap: 14px; font-size: 1.4rem; }
+  #login button, button.b { padding: 12px 26px; font-size: 1.2rem; border: 0; border-radius: 10px; background: #1a73e8; color: #fff; cursor: pointer; font-weight: bold; }
+  #erreur { color: #ff8a80; }
+</style>
+</head>
+<body>
+<div id="bandeau"><span id="b-titre">🏁 Géotrouveur</span><span id="pause">⏸ PAUSE</span><span id="b-chrono" class="chrono">--:--</span></div>
+<main>
+  <div id="login"><div>Connecte-toi avec ton compte enseignant pour afficher l'écran de projection.</div><button id="btn-login">Se connecter avec Google</button><div id="erreur"></div></div>
+
+  <div class="centre" id="v-chargement" style="display:flex"><div class="moyen">Chargement…</div></div>
+
+  <div class="centre" id="v-salle">
+    <div class="moyen">Rejoins l'événement sur <b>geotrouveur.ch/evenement.html</b> avec le code</div>
+    <div class="code" id="s-code"></div>
+    <div id="s-qr" style="background:#fff;padding:10px;border-radius:10px;margin:10px"></div>
+    <div class="grand" id="s-decompte"></div>
+    <div class="pastilles" id="s-joueurs"></div>
+  </div>
+
+  <div class="centre" id="v-intro">
+    <div class="moyen" id="i-num"></div>
+    <div class="grand" id="i-mode"></div>
+    <div class="moyen" id="i-aide"></div>
+    <div class="enorme" id="i-decompte"></div>
+  </div>
+
+  <div class="vue" id="v-question">
+    <div class="deux">
+      <div class="media" id="q-media">
+        <div class="bloc" id="b-sv"><div id="sv"></div></div>
+        <div class="bloc" id="b-photo"><img id="q-photo" alt=""></div>
+        <div class="bloc" id="b-pano"><div id="pano"></div></div>
+      </div>
+      <div class="panneau"><h3 id="q-compte"></h3><div class="pastilles" style="justify-content:flex-start;margin-top:6px" id="q-joueurs"></div></div>
+    </div>
+  </div>
+
+  <div class="vue" id="v-resultat">
+    <div class="deux large">
+      <div id="carte"></div>
+      <div class="panneau" id="r-panneau"></div>
+    </div>
+  </div>
+
+  <div class="centre" id="v-finaliste">
+    <div class="grand">🏆 La finale !</div>
+    <div class="pastilles" id="f-liste"></div>
+    <div class="enorme" id="f-decompte"></div>
+  </div>
+
+  <div class="centre" id="v-fin">
+    <div class="grand">🏆 Classement final</div>
+    <div class="podium" id="p-podium"></div>
+    <div class="panneau" style="width:900px;max-height:34vh" id="p-table"></div>
+  </div>
+</main>
+
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import { getAuth, GoogleAuthProvider, signInWithPopup, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+import { getFirestore, doc, getDoc, updateDoc, onSnapshot, collection, query, where, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+import { firebaseConfig, GOOGLE_MAPS_KEY } from "./config.js";
+import { MODES, chargerLieux, indexerLieux, mesurerDecalage, formatDecompteDepart, formatChrono, formatDistance } from "./evenement-commun.js";
+
+// Même session que l'administration / l'organisation (compte enseignant)
+const app = initializeApp(firebaseConfig), auth = getAuth(app), db = getFirestore(app);
+const $ = id => document.getElementById(id);
+const esc = s => { const d = document.createElement('div'); d.textContent = String(s ?? ''); return d.innerHTML; };
+const code = (new URLSearchParams(location.search).get('code') || '').trim().toUpperCase();
+
+let ev = null, joueurs = [], reps = [], INDEX = {}, decalage = 0, idxEcoute = -2, offR = null;
+let map = null, marqueurs = [], panoViewer = null, svPanorama = null, mapsPromise = null, cleRendu = '', evRef = null;
+const maintenant = () => Date.now() + decalage;
+const restant = () => !ev || !ev.phaseDebut ? 0 : (ev.pause ? (ev.pauseRestant || 0) : ev.phaseDuree - (maintenant() - ev.phaseDebut.toMillis()) / 1000);
+const present = j => j.vu && (maintenant() - j.vu.toMillis()) < 150000;
+const enFinale = () => !!ev && ev.phase === 'finale';
+
+const VUES = ['chargement', 'salle', 'intro', 'question', 'resultat', 'finaliste', 'fin', 'login'];
+function montrer(nom) {
+  VUES.forEach(v => { const e = $('v-' + v) || $(v); if (!e) return; e.style.display = v === nom ? (['question', 'resultat'].includes(v) ? 'block' : 'flex') : 'none'; });
+}
+
+$('btn-login').onclick = async () => { try { await signInWithPopup(auth, new GoogleAuthProvider()); } catch (e) { $('erreur').textContent = e.message; } };
+
+onAuthStateChanged(auth, async u => {
+  if (!u || u.isAnonymous) { montrer('login'); return; }
+  if (!code) { montrer('login'); $('erreur').textContent = "Aucun code d'événement dans l'adresse."; return; }
+  try {
+    const L = await chargerLieux(db); INDEX = indexerLieux(L);
+    evRef = doc(db, 'evenements', code);
+    const s = await getDoc(evRef);
+    if (!s.exists()) throw new Error('Événement introuvable.');
+    try { decalage = await mesurerDecalage(evRef, 'ping', () => updateDoc(evRef, { ping: serverTimestamp() })); } catch (e) { decalage = 0; }
+    $('s-code').textContent = code;
+    const lien = new URL('evenement.html?code=' + code, location.href).href;
+    $('s-qr').innerHTML = ''; try { new QRCode($('s-qr'), { text: lien, width: 170, height: 170 }); } catch (e) {}
+    onSnapshot(evRef, snap => { if (!snap.exists()) return; ev = snap.data({ serverTimestamps: 'estimate' }); ecouterReponses(); render(); }, e => fatal(e));
+    onSnapshot(collection(db, 'evenements', code, 'joueurs'), snap => { joueurs = snap.docs.map(d => ({ uid: d.id, ...d.data({ serverTimestamps: 'estimate' }) })); majVivant(); }, e => fatal(e));
+    setInterval(majVivant, 300);
+  } catch (e) { fatal(e); }
+});
+function fatal(e) { console.error(e); montrer('login'); $('erreur').textContent = "Accès impossible : " + (e.message || e) + " (connecte-toi avec le compte qui a créé l'événement)."; }
+
+function ecouterReponses() {
+  if (!ev || ev.idx === idxEcoute) return;
+  idxEcoute = ev.idx; if (offR) offR(); reps = [];
+  if (ev.idx < 0) return;
+  offR = onSnapshot(query(collection(db, 'evenements', code, 'reponses'), where('idx', '==', ev.idx)), snap => { reps = snap.docs.map(d => d.data()); majVivant(); }, e => console.error(e));
+}
+
+const libelleLieu = () => enFinale() ? 'Finale — lieu ' + (ev.idx - ev.nbQualif + 1) + ' / ' + (ev.nb - ev.nbQualif) : 'Lieu ' + (ev.idx + 1) + ' / ' + (ev.nbQualif || ev.nb);
+
+/* ---------- Rendu selon l'étape ---------- */
+function render() {
+  if (!ev) return;
+  $('b-titre').textContent = '🏁 ' + (ev.titre || 'Géotrouveur');
+  const k = ev.etat + '|' + ev.idx;
+  if (ev.etat === 'salle' || ev.etat === 'attente') montrer('salle');
+  else if (ev.etat === 'intro') {
+    montrer('intro');
+    const m = MODES[ev.type] || { titre: '', icone: '', aide: '' };
+    $('i-num').textContent = libelleLieu(); $('i-mode').textContent = m.icone + ' ' + m.titre; $('i-aide').textContent = m.aide;
+  } else if (ev.etat === 'question') { montrer('question'); if (k !== cleRendu) { cleRendu = k; preparerQuestion(); } }
+  else if (ev.etat === 'resultat') { montrer('resultat'); if (k !== cleRendu) { cleRendu = k; afficherResultat(); } }
+  else if (ev.etat === 'finaliste') {
+    montrer('finaliste');
+    $('f-liste').innerHTML = (ev.finalistesInfo || []).map(f => '<div class="pastille" style="font-size:2.4rem;padding:14px 30px">' + esc(f.pseudo) + ' <small style="opacity:.7">(' + f.qualif + ' pts)</small></div>').join('');
+  } else if (ev.etat === 'fin') { montrer('fin'); if (k !== cleRendu) { cleRendu = k; afficherFin(); } }
+  majVivant();
+}
+
+function majVivant() {
+  if (!ev) return;
+  const r = restant();
+  $('pause').style.display = ev.pause ? 'inline-block' : 'none';
+  const avecChrono = ['intro', 'question', 'resultat', 'finaliste', 'attente'].includes(ev.etat);
+  $('b-chrono').style.visibility = avecChrono ? 'visible' : 'hidden';
+  $('b-chrono').textContent = ev.etat === 'attente' ? formatDecompteDepart(r) : formatChrono(r);
+  if (ev.etat === 'salle' || ev.etat === 'attente') {
+    $('s-decompte').textContent = ev.etat === 'attente' ? 'Départ dans ' + formatDecompteDepart(r) : '';
+    $('s-joueurs').innerHTML = joueurs.filter(present).map(j => '<div class="pastille">' + esc(j.pseudo) + '</div>').join('') || '<div class="moyen">En attente des joueurs…</div>';
+  } else if (ev.etat === 'intro') $('i-decompte').textContent = ev.pause ? '⏸' : Math.max(0, Math.ceil(r));
+  else if (ev.etat === 'finaliste') $('f-decompte').textContent = ev.pause ? '⏸' : Math.max(0, Math.ceil(r));
+  else if (ev.etat === 'question') {
+    const faits = new Set(reps.map(x => x.uid));
+    const concernes = joueurs.filter(j => !enFinale() || (ev.finalistes || []).includes(j.uid));
+    $('q-compte').textContent = libelleLieu() + ' — ' + faits.size + ' / ' + concernes.length + ' réponses';
+    $('q-joueurs').innerHTML = concernes.slice().sort((a, b) => String(a.pseudo).localeCompare(String(b.pseudo)))
+      .map(j => '<div class="pastille' + (faits.has(j.uid) ? ' ok' : (present(j) ? '' : ' hors')) + '">' + (faits.has(j.uid) ? '✔ ' : '') + esc(j.pseudo) + '</div>').join('');
+  }
+}
+
+/* ---------- Question : le lieu, en grand ---------- */
+function chargerGoogleMaps() {
+  if (mapsPromise) return mapsPromise;
+  mapsPromise = new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = `https://maps.googleapis.com/maps/api/js?key=${GOOGLE_MAPS_KEY}&v=quarterly`;
+    s.onload = resolve; s.onerror = reject; document.head.appendChild(s);
+  });
+  return mapsPromise;
+}
+async function streetView(lieu) {
+  try { await chargerGoogleMaps(); } catch (e) { $('b-sv').style.display = 'none'; return; }
+  new google.maps.StreetViewService().getPanorama({ location: { lat: lieu.lat, lng: lieu.lon }, radius: 50 }, (data, status) => {
+    if (status === google.maps.StreetViewStatus.OK) {
+      if (!svPanorama) svPanorama = new google.maps.StreetViewPanorama($('sv'), { addressControl: false, showRoadLabels: false, fullscreenControl: false });
+      svPanorama.setPano(data.location.pano); svPanorama.setVisible(true);
+    } else $('b-sv').style.display = 'none';
+  });
+}
+function detruirePano() { if (panoViewer) { try { panoViewer.destroy(); } catch (e) {} panoViewer = null; } }
+
+function preparerQuestion() {
+  const lieu = INDEX[ev.cle], type = ev.type;
+  detruirePano();
+  $('b-sv').style.display = type === 'deplacements' ? 'block' : 'none';
+  $('b-photo').style.display = type === 'deplacements' || type === 'photo' ? 'block' : 'none';
+  $('b-pano').style.display = type === 'pano' ? 'block' : 'none';
+  if (!lieu) return;
+  if (type === 'pano') {
+    // Le panorama tourne tout seul : la classe voit l'ensemble du lieu
+    panoViewer = pannellum.viewer('pano', { type: 'equirectangular', panorama: lieu.url, autoLoad: true, autoRotate: -4, compass: false, showZoomCtrl: false, showFullscreenCtrl: false });
+  } else {
+    $('q-photo').src = 'photos/' + lieu.photo;
+    if (type === 'deplacements') streetView(lieu);
+  }
+}
+
+/* ---------- Résultat : solution et réponses sur la carte ---------- */
+function assurerCarte() {
+  if (map) return;
+  const attr = 'Données cartographiques : © swisstopo';
+  const plan = L.tileLayer('https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.pixelkarte-farbe/default/current/3857/{z}/{x}/{y}.jpeg', { maxZoom: 22, maxNativeZoom: 18, attribution: attr });
+  const aerien = L.tileLayer('https://wmts.geo.admin.ch/1.0.0/ch.swisstopo.swissimage/default/current/3857/{z}/{x}/{y}.jpeg', { maxZoom: 22, maxNativeZoom: 19, attribution: attr });
+  map = L.map('carte', { center: [46.8, 8.2], zoom: 8, maxZoom: 22, layers: [plan] });
+  L.control.layers({ 'Carte': plan, 'Vue aér.': aerien }, null, { collapsed: false }).addTo(map);
+}
+const iconeRouge = () => L.icon({ iconUrl: 'https://raw.githubusercontent.com/pointhi/leaflet-color-markers/master/img/marker-icon-2x-red.png', iconSize: [25, 41], iconAnchor: [12, 41] });
+
+function tableau(liste, n, cols) {
+  return '<table><thead><tr><th>#</th><th>Pseudo</th>' + cols.map(c => '<th>' + c.t + '</th>').join('') + '</tr></thead><tbody>' +
+    liste.slice(0, n).map((j, i) => '<tr><td>' + (i === 0 ? '🥇' : i === 1 ? '🥈' : i === 2 ? '🥉' : i + 1) + '</td><td>' + esc(j.pseudo) + '</td>' + cols.map(c => '<td>' + c.v(j) + '</td>').join('') + '</tr>').join('') + '</tbody></table>';
+}
+
+function afficherResultat() {
+  detruirePano();
+  assurerCarte(); marqueurs.forEach(m => map.removeLayer(m)); marqueurs = [];
+  const sol = ev.solution, res = ev.resultats || [];
+  setTimeout(() => {
+    map.invalidateSize();
+    if (!sol) return;
+    marqueurs.push(L.marker([sol.lat, sol.lon], { icon: iconeRouge() }).addTo(map));
+    const pts = [[sol.lat, sol.lon]];
+    res.forEach((r, i) => {
+      const c = 'hsl(' + (i * 67 % 360) + ',70%,45%)';
+      marqueurs.push(L.circleMarker([r.lat, r.lon], { radius: 9, color: '#fff', weight: 2, fillColor: c, fillOpacity: 1 })
+        .bindTooltip(esc(r.pseudo) + ' · ' + r.pts + ' pts', { permanent: res.length <= 12, direction: 'top' }).addTo(map));
+      marqueurs.push(L.polyline([[sol.lat, sol.lon], [r.lat, r.lon]], { color: c, weight: 2, dashArray: '4,8', opacity: .8 }).addTo(map));
+      pts.push([r.lat, r.lon]);
+    });
+    map.fitBounds(L.latLngBounds(pts).pad(0.25), { maxZoom: 18 });
+  }, 100);
+  $('r-panneau').innerHTML = '<h3>📍 ' + esc(sol ? sol.nom : '') + '</h3>' +
+    (res.length ? '<h3>Ce lieu</h3>' + tableau(res, 8, [{ t: 'Distance', v: j => formatDistance(j.d) }, { t: 'Points', v: j => '<b>' + j.pts + '</b>' }]) : '<p>Aucune réponse.</p>') +
+    '<h3>' + (enFinale() ? 'Classement de la finale' : 'Classement général') + '</h3>' + tableau(ev.classement || [], 8, [{ t: 'Total', v: j => '<b>' + j.total + '</b>' }]);
+}
+
+/* ---------- Fin ---------- */
+function afficherFin() {
+  const cl = ev.classementFinal && ev.classementFinal.length ? ev.classementFinal : (ev.classement || []);
+  const ordre = [1, 0, 2];
+  $('p-podium').innerHTML = ordre.filter(i => cl[i]).map(i => {
+    const j = cl[i], h = [250, 190, 140][i];
+    return '<div class="marche" style="height:' + h + 'px">' + (i === 0 ? '🥇' : i === 1 ? '🥈' : '🥉') + ' ' + esc(j.pseudo) + '<small>' + j.total + ' pts</small></div>';
+  }).join('');
+  const cols = [{ t: ev.finale ? 'Qualif.' : 'Total', v: j => j.qualif ?? j.total }];
+  if (ev.finale && cl.some(j => j.finale != null)) cols.push({ t: 'Finale', v: j => j.finale != null ? '<b>' + j.finale + '</b>' : '–' });
+  $('p-table').innerHTML = tableau(cl, 12, cols);
+  try { confetti({ particleCount: 220, spread: 90, origin: { y: .5 } }); setTimeout(() => confetti({ particleCount: 150, spread: 120, origin: { y: .4 } }), 900); } catch (e) {}
+}
+</script>
+</body>
+</html>

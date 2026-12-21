@@ -136,7 +136,11 @@ let code = '', uid = '', pseudo = '', evRef = null, jRef = null, ev = null, deca
 let LIEUX = null, INDEX = {}, map = null, marqueurs = [], panoViewer = null, svPanorama = null, mapsPromise = null;
 let guess = null, dejaRepondu = false, cleRendu = '';
 const maintenant = () => Date.now() + decalage;
-const restant = () => (ev && ev.phaseDebut) ? ev.phaseDuree - (maintenant() - ev.phaseDebut.toMillis()) / 1000 : 0;
+const restant = () => !ev || !ev.phaseDebut ? 0 : (ev.pause ? (ev.pauseRestant || 0) : ev.phaseDuree - (maintenant() - ev.phaseDebut.toMillis()) / 1000);
+const enFinale = () => !!ev && ev.phase === 'finale';
+const finaliste = () => !enFinale() || (ev.finalistes || []).includes(uid);
+const libelleLieu = () => enFinale() ? 'Finale — lieu ' + (ev.idx - ev.nbQualif + 1) + ' / ' + (ev.nb - ev.nbQualif) : 'Lieu ' + (ev.idx + 1) + ' / ' + (ev.nbQualif || ev.nb);
+let erreurStatut = '';
 
 /* ---------- Filtre de pseudos (première barrière ; l'enseignant garde la main) ---------- */
 const MOTS_LONGS = ['merde','putain','salope','connard','connasse','encule','nazi','hitler','pute','nique','batard','pedophile','viol'];
@@ -220,10 +224,16 @@ function render() {
       $('salle-msg').textContent = ev.etat === 'salle' ? "La salle est ouverte. L'enseignant·e va lancer le départ." : "Le départ approche. Prépare-toi !";
       if (ev.etat === 'salle') $('salle-decompte').textContent = '';
       break;
+    case 'finaliste': {
+      montrer('salle'); $('salle-titre').textContent = '🏆 Finale !';
+      const infos = ev.finalistesInfo || [];
+      $('salle-msg').textContent = (finaliste() ? 'Bravo, tu es finaliste ! ' : 'Tu suivras la finale en spectateur. ') + 'Finalistes : ' + infos.map(f => f.pseudo).join(', ') + '.';
+      break;
+    }
     case 'intro': {
       montrer('intro');
       const m = MODES[ev.type] || { titre: '', icone: '', aide: '' };
-      $('intro-num').textContent = 'Lieu ' + (ev.idx + 1) + ' / ' + ev.nb;
+      $('intro-num').textContent = libelleLieu();
       $('intro-mode').innerHTML = esc(m.icone) + ' ' + esc(m.titre) + '<small>' + esc(m.aide) + '</small>';
       break;
     }
@@ -240,14 +250,24 @@ function render() {
 function majDecomptes() {
   if (!ev) return;
   const r = restant();
-  if (ev.etat === 'attente') $('salle-decompte').textContent = 'Départ dans ' + formatDecompteDepart(r);
-  else if (ev.etat === 'intro') $('intro-decompte').textContent = Math.max(0, Math.ceil(r));
+  if (ev.etat === 'attente') $('salle-decompte').textContent = 'Départ dans ' + formatDecompteDepart(r) + (ev.pause ? ' (pause)' : '');
+  else if (ev.etat === 'finaliste') $('salle-decompte').textContent = 'Début de la finale dans ' + Math.max(0, Math.ceil(r)) + ' s' + (ev.pause ? ' (pause)' : '');
+  else if (ev.etat === 'intro') $('intro-decompte').textContent = ev.pause ? '⏸' : Math.max(0, Math.ceil(r));
   else if (ev.etat === 'question') {
     $('chrono').textContent = formatChrono(r);
-    if (r <= 0) { $('btnValider').disabled = true; if (!dejaRepondu) $('statut').textContent = "Temps écoulé…"; }
+    const btn = $('btnValider');
+    if (!finaliste()) { btn.style.display = 'none'; $('statut').textContent = '👀 Tu suis la finale en spectateur : regarde aussi l\'écran de la classe.'; }
+    else if (erreurStatut) $('statut').textContent = erreurStatut;
+    else if (ev.pause) { btn.disabled = true; $('statut').textContent = '⏸ Pause…'; }
+    else if (dejaRepondu) { btn.disabled = true; $('statut').textContent = 'Réponse envoyée ✅. En attente des autres joueurs…'; }
+    else if (r <= 0) { btn.disabled = true; $('statut').textContent = 'Temps écoulé…'; }
+    else { btn.disabled = !guess; $('statut').textContent = guess ? 'Valide quand tu es sûr·e.' : 'Place ta punaise sur la carte.'; }
   } else if (ev.etat === 'resultat') {
     $('chrono').textContent = formatChrono(r);
-    $('statut').textContent = ev.idx + 1 < ev.nb ? 'Prochain lieu dans ' + Math.max(0, Math.ceil(r)) + ' s' : 'Classement final dans ' + Math.max(0, Math.ceil(r)) + ' s';
+    const finaleVient = ev.finale && !enFinale() && ev.idx + 1 === ev.nbQualif && (ev.classement || []).length > 3;
+    const n = Math.max(0, Math.ceil(r));
+    $('statut').textContent = ev.pause ? '⏸ Pause…' : finaleVient ? 'Qui sont les finalistes ? Réponse dans ' + n + ' s'
+      : ev.idx + 1 < ev.nb ? 'Prochain lieu dans ' + n + ' s' : 'Classement final dans ' + n + ' s';
   }
 }
 
@@ -260,7 +280,7 @@ function assurerCarte() {
   map = L.map('map', { center: [46.8, 8.2], zoom: 7.5, maxZoom: 22, layers: [plan] });
   L.control.layers({ "Carte": plan, "Vue aér.": aerien }, null, { collapsed: false }).addTo(map);
   map.on('click', e => {
-    if (!ev || ev.etat !== 'question' || dejaRepondu || restant() <= 0) return;
+    if (!ev || ev.etat !== 'question' || dejaRepondu || ev.pause || !finaliste() || restant() <= 0) return;
     guess = e.latlng;
     if (guess && marqueurs.guess) marqueurs.guess.setLatLng(e.latlng);
     else marqueurs.guess = L.marker(e.latlng).addTo(map);
@@ -295,31 +315,32 @@ function detruirePano() { if (panoViewer) { try { panoViewer.destroy(); } catch 
 function preparerQuestion() {
   const lieu = INDEX[ev.cle], type = ev.type;
   $('col-resultat').style.display = 'none'; $('col-media').style.display = 'block'; $('col-media').dataset.type = type;
-  $('entete-titre').textContent = 'Lieu ' + (ev.idx + 1) + ' / ' + ev.nb + ' — ' + (MODES[type] ? MODES[type].titre : '');
+  $('entete-titre').textContent = libelleLieu() + ' — ' + (MODES[type] ? MODES[type].titre : '');
+  erreurStatut = '';
   assurerCarte(); nettoyerCarte(); detruirePano();
   const reg = lieu && lieu.region;
   map.setView(type === 'pano' && reg ? reg.centre : [46.8, 8.2], type === 'pano' && reg ? (reg.zoom || 14) : 7.5);
   setTimeout(() => map.invalidateSize(), 80);
   dejaRepondu = sessionStorage.getItem('rep_' + code + '_' + ev.idx) === '1';
-  $('btnValider').style.display = 'inline-block'; $('btnValider').disabled = true;
+  $('btnValider').style.display = finaliste() ? 'inline-block' : 'none'; $('btnValider').disabled = true;
   $('statut').textContent = dejaRepondu ? 'Réponse déjà envoyée ✅. En attente des autres joueurs…' : 'Place ta punaise sur la carte.';
   $('sv-wrapper').style.display = type === 'deplacements' ? 'block' : 'none';
   $('photo-wrapper').style.display = (type === 'deplacements' || type === 'photo') ? 'flex' : 'none';
   $('pano-wrapper').style.display = type === 'pano' ? 'block' : 'none';
-  if (!lieu) { $('statut').textContent = "Lieu introuvable. Préviens l'enseignant·e."; return; }
+  if (!lieu) { erreurStatut = "Lieu introuvable. Préviens l'enseignant·e."; return; }
   if (type === 'pano') {
     try {
       panoViewer = pannellum.viewer('panorama', { type: 'equirectangular', panorama: lieu.url, autoLoad: true, compass: false, showZoomCtrl: true, showFullscreenCtrl: false });
-      panoViewer.on('error', () => { $('statut').textContent = "Panorama indisponible. Préviens l'enseignant·e."; });
+      panoViewer.on('error', () => { erreurStatut = "Panorama indisponible. Préviens l'enseignant·e."; });
     } catch (e) { console.error(e); }
   } else {
-    const img = $('photoEnigme'); img.onerror = () => { $('statut').textContent = "Photo indisponible. Préviens l'enseignant·e."; }; img.src = 'photos/' + lieu.photo;
+    const img = $('photoEnigme'); img.onerror = () => { erreurStatut = "Photo indisponible. Préviens l'enseignant·e."; }; img.src = 'photos/' + lieu.photo;
     if (type === 'deplacements') streetView(lieu);
   }
 }
 
 async function valider() {
-  if (!guess || dejaRepondu || !ev || ev.etat !== 'question' || restant() <= 0) return;
+  if (!guess || dejaRepondu || !ev || ev.etat !== 'question' || ev.pause || !finaliste() || restant() <= 0) return;
   const idx = ev.idx, btn = $('btnValider'); btn.disabled = true;
   try {
     await setDoc(doc(db, 'evenements', code, 'reponses', idx + '_' + uid), { idx, uid, lat: guess.lat, lon: guess.lng, t: serverTimestamp() });
@@ -327,7 +348,7 @@ async function valider() {
     $('statut').textContent = 'Réponse envoyée ✅. En attente des autres joueurs…';
   } catch (e) {
     console.error(e);
-    $('statut').textContent = "Réponse refusée (temps écoulé ou déjà envoyée).";
+    erreurStatut = "Réponse refusée (temps écoulé, pause ou déjà envoyée).";
   }
 }
 
@@ -352,30 +373,40 @@ function afficherResultat() {
   $('col-media').style.display = 'none'; $('col-resultat').style.display = 'block';
   assurerCarte(); nettoyerCarte();
   $('btnValider').style.display = 'none';
-  const sol = ev.solution, res = ev.resultats || [], mine = res.find(r => r.uid === uid);
+  const sol = ev.solution, res = ev.resultats || [], mine = res.find(r => r.uid === uid), finale = enFinale();
   if (sol) {
     marqueurs.sol = L.marker([sol.lat, sol.lon], { icon: iconeRouge() }).addTo(map);
     const pts = [[sol.lat, sol.lon]];
-    if (mine) {
+    if (finale) {
+      // En finale, tous les finalistes voient les réponses de chacun
+      res.forEach((r, i) => {
+        const c = r.uid === uid ? '#1a73e8' : 'hsl(' + (i * 67 % 360) + ',70%,40%)';
+        marqueurs['f' + i] = L.circleMarker([r.lat, r.lon], { radius: 8, color: '#fff', weight: 2, fillColor: c, fillOpacity: 1 })
+          .bindTooltip(esc(r.pseudo) + ' · ' + r.pts + ' pts', { permanent: res.length <= 8, direction: 'top' }).addTo(map);
+        pts.push([r.lat, r.lon]);
+      });
+    } else if (mine) {
       marqueurs.mine = L.marker([mine.lat, mine.lon]).addTo(map);
-      marqueurs.ligne = L.polyline([[sol.lat, sol.lon], [mine.lat, mine.lon]], { color: '#d32f2f', weight: 3, dashArray: '5, 10' }).addTo(map);
       pts.push([mine.lat, mine.lon]);
     }
+    if (mine) marqueurs.ligne = L.polyline([[sol.lat, sol.lon], [mine.lat, mine.lon]], { color: '#d32f2f', weight: 3, dashArray: '5, 10' }).addTo(map);
     setTimeout(() => { map.invalidateSize(); map.fitBounds(L.latLngBounds(pts).pad(0.4), { maxZoom: 18 }); }, 80);
   }
   let h = '<h3>📍 ' + esc(sol ? sol.nom : '') + '</h3>';
   h += mine
     ? '<p>Ta réponse : à <b>' + formatDistance(mine.d) + '</b> · <b>' + mine.pts + ' pts</b> <small>(proximité ' + mine.prox + ' + rapidité ' + mine.bonus + ', en ' + mine.sec + ' s)</small></p>'
-    : "<p>Tu n'as pas répondu à temps : <b>0 pt</b>.</p>";
+    : (finaliste() ? "<p>Tu n'as pas répondu à temps : <b>0 pt</b>.</p>" : '<p>Tu suis la finale en spectateur.</p>');
   if (res.length) h += '<h3>Ce lieu</h3>' + tableauClassement(res, 8, [{ titre: 'Distance', val: j => formatDistance(j.d) }, { titre: 'Points', val: j => '<b>' + j.pts + '</b>' }]);
-  h += '<h3>Classement général</h3>' + tableauClassement(ev.classement || [], 10, [{ titre: 'Total', val: j => '<b>' + j.total + ' pts</b>' }]);
+  h += '<h3>' + (finale ? 'Classement de la finale' : 'Classement général') + '</h3>' + tableauClassement(ev.classement || [], 10, [{ titre: 'Total', val: j => '<b>' + j.total + ' pts</b>' }]);
   $('col-resultat').innerHTML = h;
   precharger(ev.suivant);
 }
 
 function remplirFin() {
-  const cl = ev.classement || [];
-  $('fin-contenu').innerHTML = cl.length ? tableauClassement(cl, 10, [{ titre: 'Total', val: j => '<b>' + j.total + ' pts</b>' }]) : '<p class="centre">Aucun score.</p>';
+  const cl = ev.classementFinal && ev.classementFinal.length ? ev.classementFinal : (ev.classement || []);
+  const cols = [{ titre: ev.finale ? 'Qualification' : 'Total', val: j => j.qualif ?? j.total }];
+  if (ev.finale && cl.some(j => j.finale != null)) cols.push({ titre: 'Finale', val: j => j.finale != null ? '<b>' + j.finale + '</b>' : '–' });
+  $('fin-contenu').innerHTML = cl.length ? tableauClassement(cl, 10, cols) : '<p class="centre">Aucun score.</p>';
   detruirePano();
 }
 

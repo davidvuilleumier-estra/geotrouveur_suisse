@@ -61,6 +61,7 @@
       <label>Réponse (s) <input id="p-question" type="number" min="30" max="600" value="120" style="width:70px"></label>
       <label>Classement (s) <input id="p-resultat" type="number" min="10" max="180" value="60" style="width:70px"></label>
       <label><input type="checkbox" id="p-alterner"> Alterner les modes</label>
+      <label><input type="checkbox" id="p-finale" checked> Finale pour les 3 meilleurs (2 lieux par mode, tirés au hasard)</label>
     </div>
     <div class="info">Choisissez <b>3 lieux par mode</b> (cochez-les, ou tirez-les au hasard avec 🎲). Les élèves ne les verront qu'au fur et à mesure.</div>
     <div class="panneaux" id="panneaux"></div>
@@ -85,6 +86,8 @@
       <button class="rouge" id="btn-terminer">⏹ Terminer</button>
       <button class="rouge" id="btn-effacer">🗑 Effacer l'événement</button>
       <button class="gris" id="btn-retour-liste">← Liste</button>
+      <button id="btn-projection">🖥 Écran de projection</button>
+      <button class="gris" id="btn-csv">⬇ Exporter CSV</button>
     </div>
     <div class="panneaux">
       <div><h3>Joueurs (<span id="pi-nb">0</span>)</h3><table><thead><tr><th>Pseudo</th><th>Présent</th><th>Réponse</th><th>Total</th></tr></thead><tbody id="pi-joueurs"></tbody></table></div>
@@ -96,7 +99,7 @@
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import { getAuth, GoogleAuthProvider, signInWithPopup, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
-import { getFirestore, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, onSnapshot, collection, query, where, writeBatch, serverTimestamp }
+import { getFirestore, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, onSnapshot, collection, query, where, writeBatch, serverTimestamp, Timestamp }
   from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 import { firebaseConfig, ADMIN_EMAIL } from "./config.js";
 import { MODES, DUREES_DEFAUT, NB_PAR_MODE, chargerLieux, indexerLieux, mesurerDecalage, creerTicker, formatChrono, formatDecompteDepart,
@@ -129,7 +132,7 @@ onAuthStateChanged(auth, async u => {
 function vue(nom) { ['liste', 'prepa', 'pilote'].forEach(n => $('bloc-' + n).classList.toggle('cache', n !== nom)); }
 
 /* ================= Liste ================= */
-const LIBELLES = { salle: 'Salle ouverte', attente: 'Décompte', intro: 'Annonce', question: 'Question', resultat: 'Classement', fin: 'Terminé' };
+const LIBELLES = { salle: 'Salle ouverte', attente: 'Décompte', finaliste: 'Annonce de la finale', intro: 'Annonce', question: 'Question', resultat: 'Classement', fin: 'Terminé' };
 async function afficherListe() {
   arreterPilotage(); vue('liste');
   const corps = $('corps-evts'); corps.innerHTML = '<tr><td colspan="4">Chargement…</td></tr>';
@@ -226,13 +229,23 @@ function construirePanneau(type, regs) {
 }
 function majBoutonCreer() { $('btn-creer').disabled = !Object.values(selections).every(s => s.size === NB_PAR_MODE); }
 
+function ordonner(D, P, F, alterner) {
+  if (!alterner) return [...D, ...P, ...F];
+  const plan = []; for (let i = 0; i < D.length; i++) plan.push(D[i], P[i], F[i]);
+  return plan;
+}
 function construirePlan() {
   const D = [...selections.deplacements].map(cle => ({ type: 'deplacements', cle }));
   const P = [...selections.pano].map(cle => ({ type: 'pano', cle }));
   const F = [...selections.photo].map(cle => ({ type: 'photo', cle }));
-  if (!$('p-alterner').checked) return [...D, ...P, ...F];
-  const plan = []; for (let i = 0; i < NB_PAR_MODE; i++) plan.push(D[i], P[i], F[i]);
-  return plan;
+  return ordonner(D, P, F, $('p-alterner').checked);
+}
+// Finale : 2 lieux de chaque mode, tirés au hasard parmi ceux qui n'ont pas servi en qualification
+function tirerFinale(dejaUtilises) {
+  const tirer = (type, n) => lignesPour(type).map(x => x.cle).filter(c => !dejaUtilises.has(c)).sort(() => Math.random() - 0.5).slice(0, n).map(cle => ({ type, cle }));
+  const D = tirer('deplacements', 2), P = tirer('pano', 2), F = tirer('photo', 2);
+  if (D.length < 2 || P.length < 2 || F.length < 2) return [];
+  return ordonner(D, P, F, $('p-alterner').checked);
 }
 
 $('btn-creer').onclick = async () => {
@@ -243,11 +256,14 @@ $('btn-creer').onclick = async () => {
       code = Array.from(crypto.getRandomValues(new Uint8Array(5)), x => ALPHA[x % ALPHA.length]).join('');
       if (!(await getDoc(doc(db, 'evenements', code))).exists()) break;
     }
-    const plan = construirePlan();
+    const qual = construirePlan();
+    const avecFinale = $('p-finale').checked;
+    const fin = avecFinale ? tirerFinale(new Set(qual.map(x => x.cle))) : [];
+    const plan = [...qual, ...fin];
     const durees = { intro: +$('p-intro').value || DUREES_DEFAUT.intro, question: +$('p-question').value || DUREES_DEFAUT.question, resultat: +$('p-resultat').value || DUREES_DEFAUT.resultat };
     await setDoc(doc(db, 'evenements', code), {
       proprio: MAIL, titre: $('p-titre').value.trim() || 'Événement', creeLe: serverTimestamp(),
-      etat: 'salle', idx: -1, nb: plan.length, type: null, cle: null, suivant: null, solution: null,
+      etat: 'salle', idx: -1, nb: plan.length, nbQualif: qual.length, finale: fin.length > 0, phase: 'qualif', finalistes: [], finalistesInfo: [], classementQualif: [], classementFinal: [], pause: false, pauseRestant: 0, type: null, cle: null, suivant: null, solution: null,
       resultats: [], classement: [], durees, phaseDebut: serverTimestamp(), phaseDuree: 0
     });
     await setDoc(doc(db, 'evenements', code, 'prive', 'plan'), { rounds: plan });
@@ -259,7 +275,7 @@ $('btn-creer').onclick = async () => {
 let code = '', evRef = null, ev = null, plan = [], joueurs = [], reps = [], decalage = 0;
 let offEv = null, offJ = null, offR = null, arretTicker = null, busy = false, idxEcoute = -2, verrouEcran = null;
 const maintenant = () => Date.now() + decalage;
-const restant = () => (ev && ev.phaseDebut) ? ev.phaseDuree - (maintenant() - ev.phaseDebut.toMillis()) / 1000 : 0;
+const restant = () => !ev || !ev.phaseDebut ? 0 : (ev.pause ? (ev.pauseRestant || 0) : ev.phaseDuree - (maintenant() - ev.phaseDebut.toMillis()) / 1000);
 const present = j => j.vu && (maintenant() - j.vu.toMillis()) < 150000;
 
 function arreterPilotage() {
@@ -308,11 +324,44 @@ const demarrerIntro = i => transition(() => updateDoc(evRef, {
   etat: 'intro', idx: i, type: plan[i].type, cle: plan[i].cle, suivant: null, solution: null, resultats: [],
   phaseDebut: serverTimestamp(), phaseDuree: durees().intro }));
 const demarrerQuestion = () => transition(() => updateDoc(evRef, { etat: 'question', phaseDebut: serverTimestamp(), phaseDuree: durees().question }));
-const terminer = () => transition(() => updateDoc(evRef, { etat: 'fin', phaseDebut: serverTimestamp(), phaseDuree: 0 }));
+const pauser = () => transition(() => updateDoc(evRef, { pause: true, pauseRestant: Math.max(0, restant()) }));
+const reprendre = () => transition(() => updateDoc(evRef, { pause: false,
+  phaseDebut: Timestamp.fromMillis(maintenant() - (ev.phaseDuree - (ev.pauseRestant || 0)) * 1000) }));
+
+function terminer() {
+  return transition(async () => {
+    const finale = ev.phase === 'finale';
+    const qualif = new Map((finale ? (ev.classementQualif || []) : (ev.classement || [])).map(c => [c.uid, c]));
+    let rows;
+    if (finale) {
+      rows = (ev.classement || []).slice().sort((a, b) => b.total - a.total || ((qualif.get(b.uid) || {}).total || 0) - ((qualif.get(a.uid) || {}).total || 0))
+        .map(c => ({ uid: c.uid, pseudo: c.pseudo, qualif: (qualif.get(c.uid) || {}).total || 0, finale: c.total, total: c.total }));
+      const ids = new Set(rows.map(r => r.uid));
+      rows.push(...[...qualif.values()].filter(c => !ids.has(c.uid)).map(c => ({ uid: c.uid, pseudo: c.pseudo, qualif: c.total, finale: null, total: c.total })));
+    } else {
+      rows = [...qualif.values()].map(c => ({ uid: c.uid, pseudo: c.pseudo, qualif: c.total, finale: null, total: c.total }));
+    }
+    await updateDoc(evRef, { etat: 'fin', pause: false, classementFinal: rows, phaseDebut: serverTimestamp(), phaseDuree: 0 });
+  });
+}
+
+// Fin de la qualification : les meilleurs (égalités à la 3e place comprises, 5 au plus) passent en finale
+function annoncerFinale() {
+  return transition(async () => {
+    const cl = (ev.classement || []).slice().sort((a, b) => b.total - a.total);
+    const seuil = cl[Math.min(2, cl.length - 1)].total;
+    let f = cl.filter(c => c.total >= seuil);
+    if (f.length > 5) f = cl.slice(0, 3);
+    await updateDoc(evRef, { etat: 'finaliste', phase: 'finale', finalistes: f.map(c => c.uid),
+      finalistesInfo: f.map(c => ({ uid: c.uid, pseudo: c.pseudo, qualif: c.total })), classementQualif: cl,
+      classement: f.map(c => ({ uid: c.uid, pseudo: c.pseudo, total: 0 })), resultats: [], solution: null, suivant: null,
+      phaseDebut: serverTimestamp(), phaseDuree: 20 });
+  });
+}
 
 function cloreQuestion() {
   return transition(async () => {
-    const i = ev.idx, lieu = INDEX[plan[i].cle];
+    const i = ev.idx, lieu = INDEX[plan[i].cle], finale = ev.phase === 'finale';
     const [rs, js] = await Promise.all([
       getDocs(query(collection(db, 'evenements', code, 'reponses'), where('idx', '==', i))),
       getDocs(collection(db, 'evenements', code, 'joueurs'))
@@ -326,10 +375,13 @@ function cloreQuestion() {
       return { uid: r.uid, pseudo: pseudos[r.uid] || '?', lat: r.lat, lon: r.lon, d: Math.round(dist), sec: Math.round(sec * 10) / 10, prox, bonus, pts: prox + bonus };
     }).sort((a, b) => b.pts - a.pts);
     const totaux = new Map((ev.classement || []).map(c => [c.uid, { ...c }]));
-    js.docs.forEach(d => { if (!totaux.has(d.id)) totaux.set(d.id, { uid: d.id, pseudo: d.data().pseudo, total: 0 }); });
-    resultats.forEach(r => { const c = totaux.get(r.uid) || { uid: r.uid, pseudo: r.pseudo, total: 0 }; c.total += r.pts; totaux.set(r.uid, c); });
+    if (!finale) js.docs.forEach(d => { if (!totaux.has(d.id)) totaux.set(d.id, { uid: d.id, pseudo: d.data().pseudo, total: 0 }); });
+    resultats.forEach(r => { const c = totaux.get(r.uid); if (c) { c.total += r.pts; } else if (!finale) totaux.set(r.uid, { uid: r.uid, pseudo: r.pseudo, total: r.pts }); });
     const classement = [...totaux.values()].sort((a, b) => b.total - a.total);
-    const suivant = plan[i + 1] ? { type: plan[i + 1].type, cle: plan[i + 1].cle } : null;
+    const suivant = plan[i + 1] && !(ev.finale && !finale && i + 1 === ev.nbQualif) ? { type: plan[i + 1].type, cle: plan[i + 1].cle } : null;
+    // Archive de la question (lue seulement par l'enseignant) pour l'export CSV
+    await setDoc(doc(db, 'evenements', code, 'prive', 'historique'), { ['r' + i]: { idx: i, nom: lieu.nom, phase: finale ? 'finale' : 'qualif',
+      res: resultats.map(r => ({ uid: r.uid, pseudo: r.pseudo, d: r.d, sec: r.sec, pts: r.pts })) } }, { merge: true });
     await updateDoc(evRef, { etat: 'resultat', phaseDebut: serverTimestamp(), phaseDuree: durees().resultat,
       solution: { lat: lieu.lat, lon: lieu.lon, nom: lieu.nom }, resultats, classement, suivant });
   });
@@ -341,20 +393,24 @@ function etapeSuivante() {
   if (ev.etat === 'salle' || ev.etat === 'attente') return demarrerIntro(0);
   if (ev.etat === 'intro') return demarrerQuestion();
   if (ev.etat === 'question') return cloreQuestion();
-  if (ev.etat === 'resultat') return ev.idx + 1 < ev.nb ? demarrerIntro(ev.idx + 1) : terminer();
+  if (ev.etat === 'finaliste') return demarrerIntro(ev.nbQualif);
+  if (ev.etat === 'resultat') {
+    if (ev.finale && ev.phase !== 'finale' && ev.idx + 1 === ev.nbQualif) return (ev.classement || []).length > 3 ? annoncerFinale() : terminer();
+    return ev.idx + 1 < ev.nb ? demarrerIntro(ev.idx + 1) : terminer();
+  }
 }
 
 function toutRepondu() {
-  const pres = joueurs.filter(present);
+  const pres = joueurs.filter(present).filter(j => ev.phase !== 'finale' || (ev.finalistes || []).includes(j.uid));
   if (!pres.length) return false;
   const faits = new Set(reps.map(r => r.uid));
   return pres.every(j => faits.has(j.uid));
 }
 
 function tick() {
-  if (!ev || busy) return;
+  if (!ev || busy || ev.pause) return;
   const r = restant();
-  if (ev.etat === 'attente' || ev.etat === 'intro' || ev.etat === 'resultat') { if (r <= 0) etapeSuivante(); }
+  if (ev.etat === 'attente' || ev.etat === 'intro' || ev.etat === 'resultat' || ev.etat === 'finaliste') { if (r <= 0) etapeSuivante(); }
   else if (ev.etat === 'question') { if (r <= 0 || (ev.phaseDuree - r >= 3 && toutRepondu())) cloreQuestion(); }
   majChrono();
 }
@@ -362,7 +418,7 @@ function tick() {
 function majChrono() {
   if (!ev) return;
   const r = restant();
-  $('pi-chrono').textContent = ev.etat === 'attente' ? 'Départ dans ' + formatDecompteDepart(r) : (['intro', 'question', 'resultat'].includes(ev.etat) ? formatChrono(r) : '');
+  $('pi-chrono').textContent = ev.etat === 'attente' ? 'Départ dans ' + formatDecompteDepart(r) : (['intro', 'question', 'resultat', 'finaliste'].includes(ev.etat) ? formatChrono(r) : '') + (ev.pause ? '  ⏸ PAUSE' : '');
 }
 
 function dessinerPilote() {
@@ -370,7 +426,7 @@ function dessinerPilote() {
   $('pi-titre').textContent = 'Pilotage — ' + ev.titre;
   $('pi-etat').textContent = LIBELLES[ev.etat] || ev.etat;
   const lieu = ev.idx >= 0 && plan[ev.idx] ? INDEX[plan[ev.idx].cle] : null;
-  $('pi-lieu').innerHTML = lieu ? 'Lieu <b>' + (ev.idx + 1) + ' / ' + ev.nb + '</b> — ' + esc(MODES[lieu.type].titre) + ' — <b>' + esc(lieu.nom) + '</b>' : '';
+  $('pi-lieu').innerHTML = lieu ? (ev.phase === 'finale' ? '<b>FINALE</b> — lieu <b>' + (ev.idx - ev.nbQualif + 1) + ' / ' + (ev.nb - ev.nbQualif) : 'Lieu <b>' + (ev.idx + 1) + ' / ' + ev.nbQualif) + '</b> — ' + esc(MODES[lieu.type].titre) + ' — <b>' + esc(lieu.nom) + '</b>' : '';
   const pres = joueurs.filter(present);
   $('pi-nb').textContent = pres.length + ' présent·s / ' + joueurs.length;
   // Actions
@@ -380,17 +436,21 @@ function dessinerPilote() {
     const b = document.createElement('button'); b.className = 'vert'; b.textContent = '▶ Lancer le décompte'; b.onclick = () => lancerDecompte(+$('pi-min').value || 0);
     act.appendChild(b);
   }
+  if (ev.etat !== 'fin' && ev.etat !== 'salle') {
+    const bp = document.createElement('button'); bp.className = 'gris'; bp.textContent = ev.pause ? '▶ Reprendre' : '⏸ Pause'; bp.onclick = ev.pause ? reprendre : pauser; act.appendChild(bp);
+  }
   if (ev.etat !== 'fin') {
-    const b = document.createElement('button'); b.textContent = ev.etat === 'salle' || ev.etat === 'attente' ? '⏭ Départ immédiat' : ev.etat === 'question' ? '⏭ Clore la question' : '⏭ Passer';
+    const b = document.createElement('button'); b.textContent = ev.etat === 'finaliste' ? '⏭ Lancer la finale' : ev.etat === 'salle' || ev.etat === 'attente' ? '⏭ Départ immédiat' : ev.etat === 'question' ? '⏭ Clore la question' : '⏭ Passer';
     b.onclick = etapeSuivante; act.appendChild(b);
   }
   // Joueurs
   const faits = new Set(reps.map(r => r.uid));
-  const tot = new Map((ev.classement || []).map(c => [c.uid, c.total]));
+  const tot = new Map([...(ev.classementQualif || []), ...(ev.classement || [])].map(c => [c.uid, c.total]));
+  const fin = new Set(ev.finalistes || []);
   const corps = $('pi-joueurs'); corps.innerHTML = '';
   joueurs.slice().sort((a, b) => String(a.pseudo).localeCompare(String(b.pseudo))).forEach(j => {
     const tr = document.createElement('tr');
-    tr.innerHTML = `<td>${esc(j.pseudo)}</td><td>${present(j) ? '🟢' : '⚪'}</td><td>${ev.etat === 'question' || ev.etat === 'resultat' ? (faits.has(j.uid) ? '<span class="ok">✔</span>' : '…') : ''}</td><td>${tot.get(j.uid) ?? 0}</td>`;
+    tr.innerHTML = `<td>${fin.has(j.uid) ? '🏆 ' : ''}${esc(j.pseudo)}</td><td>${present(j) ? '🟢' : '⚪'}</td><td>${ev.etat === 'question' || ev.etat === 'resultat' ? (ev.phase === 'finale' && !fin.has(j.uid) ? '' : faits.has(j.uid) ? '<span class="ok">✔</span>' : '…') : ''}</td><td>${tot.get(j.uid) ?? 0}</td>`;
     corps.appendChild(tr);
   });
   const cl = $('pi-classement'); cl.innerHTML = '';
@@ -402,6 +462,20 @@ $('btn-terminer').onclick = () => { if (confirm("Terminer l'événement maintena
 $('btn-effacer').onclick = async () => {
   if (!confirm("Effacer définitivement l'événement et tous ses résultats ?")) return;
   const c = code; arreterPilotage(); await effacerEvenement(c); afficherListe();
+};
+$('btn-projection').onclick = () => window.open('projection.html?code=' + code, 'projection_' + code, 'popup=yes,width=1280,height=720');
+$('btn-csv').onclick = async () => {
+  const h = await getDoc(doc(db, 'evenements', code, 'prive', 'historique'));
+  const rounds = Object.values(h.exists() ? h.data() : {}).sort((a, b) => a.idx - b.idx);
+  const base = ev.classementFinal && ev.classementFinal.length ? ev.classementFinal
+    : (ev.phase === 'finale' ? (ev.classementQualif || []) : (ev.classement || []));
+  const q = v => '"' + String(v ?? '').replace(/"/g, '""') + '"';
+  const lignes = [['Rang', 'Pseudo', 'Qualification', 'Finale', 'Total', ...rounds.map(r => 'L' + (r.idx + 1) + ' ' + r.nom + (r.phase === 'finale' ? ' (finale)' : ''))]];
+  base.forEach((c, i) => lignes.push([i + 1, c.pseudo, c.qualif ?? c.total, c.finale ?? '', c.total,
+    ...rounds.map(r => { const x = (r.res || []).find(y => y.uid === c.uid); return x ? x.pts : ''; })]));
+  const blob = new Blob(['\ufeff' + lignes.map(l => l.map(q).join(';')).join('\r\n')], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+  a.download = 'evenement_' + code + '.csv'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 };
 $('btn-copier').onclick = () => navigator.clipboard.writeText($('pi-lien').value);
 </script>
