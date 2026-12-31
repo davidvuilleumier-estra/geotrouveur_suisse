@@ -273,7 +273,7 @@ function attendreEtat() {
 
 async function demarrer() {
   try {
-    LIEUX = await fetch('lieux.json').then(r => r.json());
+    LIEUX = await fetch('lieux.json', { cache: 'no-cache' }).then(r => r.json());
     const u = await attendreEtat();
     if (u && u.email && u.email.endsWith(DOMAINE)) {
       if (await ouvrirFiche(u.email.split('@')[0])) return;
